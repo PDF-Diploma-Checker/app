@@ -74,6 +74,13 @@ class PDFMapper:
     TAB_PATTERN = re.compile(
         r"^(tabela\.?|tab\.|table\.?)\s*(?:\d+|[A-Z]\.\d+|[IVX]+)", re.IGNORECASE
     )
+    # "Źródło: ..." / "Source: ..." line under a figure or a table
+    SOURCE_PATTERN = re.compile(r"^(źródło|zródło|zrodlo|source)\s*:", re.IGNORECASE)
+    # abbreviations (and initials) whose dot may end a line in the middle of a source
+    ENDING_ABBREVIATION = re.compile(
+        r"(?<!\w)(?:et al|al|in|inn|r|s|ss|str|tj|np|por|vol|nr|red|oprac|rys|tab|[A-ZĄĆĘŁŃÓŚŹŻ])\.$")
+    BODY_EDGE_TOLERANCE = 4.0     # pt
+    MAX_MARGIN_SHIFT = 40.0       # pt, between the left margins of two pages
 
     # how far (pt) from the edge of a figure its caption and sub-captions "(a)", "(b)" may lie
     FIGURE_CAPTION_MAX_GAP = 40.0
@@ -1441,6 +1448,104 @@ class PDFMapper:
 
         return full_text, words_info, word_counter
 
+    def _is_float_text(self, text):
+        """True for a caption of a figure or a table and for its source line."""
+        text = text.strip()
+        return any(p.match(text) for p in (self.IMG_PATTERN, self.TAB_PATTERN, self.SOURCE_PATTERN))
+
+    def _find_broken_paragraph(self, end):
+        """
+        Looks back from logical_blocks[end - 1], over captions and source lines only, for a paragraph that stops in
+        the middle of a word. Returns its index or None.
+        """
+        for i in range(end - 1, -1, -1):
+            block = self.logical_blocks[i]
+            if block.type in ("image_description", "table_description") or self._is_float_text(block.content):
+                continue
+            if block.type == "paragraph" and self._ends_with_line_hyphen(block.content.rstrip()):
+                return i
+            return None
+        return None
+
+    def _continues_body_text(self, paragraph, size, x0, x0_margin):
+        """
+        Whether a line of this font size starting at x0 can be the rest of a word broken at the end of `paragraph`.
+        True: set like the body text and at its left edge (such a line is never indented). False: clearly not, smaller
+        than the body text or far from the edge, like a further line of a source. None: in between.
+        """
+        if paragraph.words[-1].size - size > 0.5:
+            return False
+        distance = min(abs(x0 - min(word.bbox[0] for word in paragraph.words)), abs(x0 - x0_margin))
+        if distance > self.MAX_MARGIN_SHIFT:
+            return False
+        return True if distance <= self.BODY_EDGE_TOLERANCE and abs(size - paragraph.words[-1].size) <= 0.5 else None
+
+    def _source_line_break(self, full_text, next_line, size, x0, x0_margin):
+        """
+        For a source line standing between the two parts of a broken word: True when next_line is the second part and
+        must not be glued to the source, False when next_line is a further line of the source after an abbreviation,
+        None in every other case and in doubt (the ordinary paragraph detection decides).
+        """
+        collected = [data["content"] for data in self.paragraph_buffer] + [full_text]
+        text = " ".join(part.strip() for part in collected if part.strip())
+        if not (self.SOURCE_PATTERN.match(text) and next_line[:1].islower()):
+            return None
+        start = self._find_broken_paragraph(len(self.logical_blocks))
+        if start is None or not self.logical_blocks[start].words or size is None:
+            return None
+        body_line = self._continues_body_text(self.logical_blocks[start], size, x0, x0_margin)
+        # "... Smith et al." / "and others": the dot of an abbreviation does not end a source of several lines
+        if self.ENDING_ABBREVIATION.search(text):
+            return False if body_line is False else None
+        return True if body_line and self._ends_sentence(text) else None
+
+    def _join_paragraphs_split_by_floats(self):
+        """
+        Joins a paragraph broken in a word with its rest standing after a figure or a table ("in-" / figure, caption,
+        source / "strumentu ..."): one paragraph, one word highlighted in both places.
+        """
+        i = 0
+        while i < len(self.logical_blocks):
+            rest = self.logical_blocks[i]
+            start = None
+            if rest.type == "paragraph" and rest.words and not self._is_float_text(rest.content):
+                start = self._find_broken_paragraph(i)
+            # without a caption or a source between them, the two blocks were not split by a figure
+            if start is None or start == i - 1 or not self.logical_blocks[start].words:
+                i += 1
+                continue
+            head_block = self.logical_blocks[start]
+            head, tail = head_block.words[-1], rest.words[0]
+            # a further line of a source split off as a block of its own is smaller than the body text or indented
+            # (the margins of facing pages differ, hence the wide limit)
+            indent = tail.bbox[0] - min(word.bbox[0] for word in head_block.words)
+            if not (0 <= tail.page_number - head.page_number <= 2 and abs(tail.size - head.size) <= 0.5
+                    and indent <= self.MAX_MARGIN_SHIFT and self._is_cross_line_soft_hyphen(head, tail)):
+                i += 1
+                continue
+
+            floats = self.logical_blocks[start + 1:i]
+            floats_on_first_page = all(w.page_number == head.page_number for b in floats for w in b.words)
+            base = head_block.content.rstrip()[:-1]
+            offset = len(base)
+            head_block.content = base + rest.content
+            head.text = head.text[:-1] + tail.text
+            head.end_char = offset + tail.end_char
+            head.extra_boxes = list(head.extra_boxes) + [(tail.page_number, tail.line, tail.bbox)] \
+                + list(tail.extra_boxes)
+            for word in rest.words[1:]:
+                word.start_char += offset
+                word.end_char += offset
+                head_block.words.append(word)
+            for index, word in enumerate(head_block.words):
+                word.word_index = index
+
+            head_block.is_widow = is_widow_func(head_block.words)
+            head_block.is_szewc = is_szewc_func(head_block.words)
+            # text under a figure on the new page is not at the top of that page, so it is no bastard
+            head_block.is_bekart = is_bekart_func(head_block.words) if floats_on_first_page else 0
+            del self.logical_blocks[i]
+
     # Główna metoda mapowania
     def map_to_schema(self, old_doc: DocumentData) -> FinalDocument:
         """
@@ -1487,6 +1592,7 @@ class PDFMapper:
         self._tag_special_lists(old_doc)
         self._tag_visual_descriptions(new_doc)
         self._pair_descriptions_with_visuals(new_doc)
+        self._join_paragraphs_split_by_floats()
         self._fix_offsets()
         self._verify_bibliography_references()
         self._flag_bibliography_widows()
@@ -1959,6 +2065,13 @@ class PDFMapper:
                     content_right=content_right,
                     block_line_x0s=block_line_x0s,
                 )
+                source_break = self._source_line_break(
+                    full_text, tmp_line_text, geom.font_size, line_x0, x0_margin)
+                if source_break is True and not is_new_paragraph:
+                    is_new_paragraph = True
+                    debug_reason = "koniec linii źródła przed dalszą częścią przerwanego wyrazu"
+                elif source_break is False:
+                    is_new_paragraph, debug_reason = False, ""
 
                 if is_new_paragraph and full_text.strip():
                     curr_type, _ = self._classify_block_content(full_text, current_marker)
@@ -2073,10 +2186,19 @@ class PDFMapper:
                 continue
 
             is_math_type = self.is_math(words_info)
+            # a short line with a symbol that finishes a broken word ("trans-" / "akcji β,") is text, not a formula:
+            # in a paragraph or in a list item
+            if self.paragraph_buffer:
+                after_broken_word = self.paragraph_buffer[-1]["content"].rstrip().endswith("-")
+            else:
+                after_broken_word = bool(
+                    is_valid_list_cont
+                    and self.list_buffer
+                    and self._ends_with_line_hyphen(self.list_buffer[-1]["item"].text.rstrip())
+                )
             if (
                 is_math_type > 0
-                and self.paragraph_buffer
-                and self.paragraph_buffer[-1]["content"].rstrip().endswith("-")
+                and after_broken_word
                 and words_info
                 and words_info[0].text[:1].islower()
                 and not any(mf in (words_info[0].font or "").lower() for mf in ("math", "cmmi", "cmr", "cmsy", "cmex", "symbol", "msbm"))
