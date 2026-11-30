@@ -204,7 +204,8 @@ class ResourcePanel(QWidget):
         self.cpu_load = _Meter(t("analysis.res_load"))
         self.cpu_card.lay.addWidget(self.cpu_load)
         self.cpu_card.lay.addStretch(1)
-        self._base_note = ""
+        self._base_note = self._others_note = ""
+        self._unbalanced = False
         self._hint_samples = []        # (gpu load, cpu load) of the last readings, to explain an unbalanced load
 
         cards.addWidget(self.gpu_card, 1)
@@ -234,6 +235,7 @@ class ResourcePanel(QWidget):
             note = t("analysis.res_note_gpu_part", layers=layers, total=total_layers)
         self._base_note = note
         self._hint_samples = []
+        self._others_note, self._unbalanced = "", False
         self.note.setText(note)
         self.cpu_card.badge.setVisible(False)
         for meter in (self.gpu_load, self.gpu_mem, self.cpu_load):
@@ -260,6 +262,7 @@ class ResourcePanel(QWidget):
         for meter in (self.gpu_load, self.gpu_mem):
             meter.setVisible(has_gpu)
         self.gpu_none.setVisible("gpu" in sample and not has_gpu)
+        self._warn_about_other_programs(sample.get("gpu_others"))
         if not has_gpu:
             return
         self.gpu_load.set(f"{gpu['util']:.0f}%", gpu["util"])
@@ -286,4 +289,16 @@ class ResourcePanel(QWidget):
         avg_gpu = sum(g for g, _ in self._hint_samples) / len(self._hint_samples)
         avg_cpu = sum(c for _, c in self._hint_samples) / len(self._hint_samples)
         unbalanced = avg_gpu <= _HINT_GPU_MAX and avg_cpu >= _HINT_CPU_MIN
-        self.note.setText(f"{self._base_note}\n\n{t('analysis.res_note_unbalanced')}" if unbalanced else self._base_note)
+        self._unbalanced = unbalanced
+        self._show_note()
+
+    def _warn_about_other_programs(self, others):
+        names = ", ".join(f"{name} ({used / 1024:.1f} GB)" for name, used in others or [])
+        self._others_note = t("analysis.res_note_gpu_taken", programs=names) if names else ""
+        self._show_note()
+
+    def _show_note(self):
+        # what was expected of the card (the base note) does not hold while another program sits on it
+        parts = [self._others_note or self._base_note,
+                 t("analysis.res_note_unbalanced") if self._unbalanced else ""]
+        self.note.setText("\n\n".join(part for part in parts if part))

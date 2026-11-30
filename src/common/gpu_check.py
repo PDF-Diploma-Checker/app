@@ -103,6 +103,27 @@ def gpu_memory_used_mb():
     return gpus[0]["used_mb"] if gpus else None
 
 
+def other_gpu_processes(min_mb=2048):
+    """Other programs that hold a lot of video memory: [(name, MB)], biggest first. The app's own processes (the same
+    executable) are left out."""
+    out = system_info._run(["nvidia-smi", "--query-compute-apps=pid,used_memory,process_name",
+                            "--format=csv,noheader,nounits"])
+    own = os.path.realpath(sys.executable)
+    found = []
+    for line in (out or "").splitlines():
+        parts = [p.strip() for p in line.split(",", 2)]
+        if len(parts) < 3:
+            continue
+        try:
+            pid, used = int(parts[0]), float(parts[1])
+        except ValueError:                  # Windows may give "[N/A]" for the memory
+            continue
+        if used < min_mb or pid == os.getpid() or os.path.realpath(parts[2]) == own:
+            continue
+        found.append((os.path.basename(parts[2].replace("\\", "/")), used))
+    return sorted(found, key=lambda item: item[1], reverse=True)
+
+
 def driver_cuda_version():
     """The newest CUDA version the installed NVIDIA driver supports, e.g. '12.8' (from the nvidia-smi header)."""
     smi = system_info._run(["nvidia-smi"])
