@@ -143,15 +143,32 @@ class GlobalFindingsTest(unittest.TestCase):
         panel, _ = build_report_panel(None, lambda: None, [{"category": "TYPOS", "page": 0}])
         self.assertTrue(any("Right-click" in label.text() for label in panel.findChildren(QLabel)))
 
+    def test_abstract_word_count_is_the_sum_of_both_abstracts(self):
+        data = {"abstract_word_count": {"pl": {"count": 161, "first": "Kot", "last": "SRC"},
+                                        "en": {"count": 212, "first": "The", "last": "end"}}}
+        panel, _ = build_report_panel(data, lambda: None, [])
+        texts = [label.text() for label in panel.findChildren(QLabel)]
+        self.assertIn("Total: Streszczenie (PL) and Abstract (EN)", texts)
+        self.assertIn("373 words", texts)
+        self.assertFalse({"161 words", "212 words"} & set(texts))
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "report.pdf")
+            build_report_pdf(data, "Thesis", "en", path)
+            with fitz.open(path) as pdf:
+                text = " ".join(" ".join(page.get_text() for page in pdf).split())
+        self.assertIn("Total: Streszczenie (PL) and Abstract (EN) 373 words", text)
+        self.assertNotIn("161 words", text)
+        self.assertIn('Abstract (EN): words counted from "The" to "end" inclusive.', text)
+
     def test_abstract_word_count_shows_only_found_abstracts(self):
-        panel, _ = build_report_panel({"abstract_word_count": {"pl": {"count": 250, "first": "W", "last": "MAE"}}}, lambda: None, [])
+        panel, _ = build_report_panel({"abstract_word_count": {"pl": {"count": 250, "first": "Kot", "last": "SRC"}}}, lambda: None, [])
         texts = [label.text() for label in panel.findChildren(QLabel)]
         self.assertIn("Abstract word count", texts)
-        self.assertIn("Streszczenie (PL)", texts)
+        self.assertIn("Only Streszczenie (PL) detected", texts)
         self.assertIn("250 words", texts)
-        self.assertIn("Words counted from “W” to “MAE” inclusive.", texts)
-        self.assertNotIn("Abstract (EN)", texts)
-        self.assertIn("At least 300 words are recommended.", texts)
+        self.assertIn("Streszczenie (PL): words counted from “Kot” to “SRC” inclusive.", texts)
+        self.assertFalse(any("Abstract (EN)" in text for text in texts))
+        self.assertIn("At least 300 words in total (Polish and English abstract together) are recommended.", texts)
         panel, _ = build_report_panel({"abstract_word_count": {}}, lambda: None, [])
         texts = [label.text() for label in panel.findChildren(QLabel)]
         self.assertIn("Abstract word count", texts)
@@ -164,14 +181,15 @@ class GlobalFindingsTest(unittest.TestCase):
     def test_abstract_word_count_in_pdf_report(self):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "report.pdf")
-            build_report_pdf({"abstract_word_count": {"en": {"count": 320, "first": "The", "last": "MAE"}}}, "Thesis", "en", path)
+            build_report_pdf({"abstract_word_count": {"en": {"count": 320, "first": "Cat", "last": "SRC"}}}, "Thesis", "en", path)
             with fitz.open(path) as pdf:
                 text = " ".join(page.get_text() for page in pdf)
             self.assertIn("Abstract Word Count", text)
             self.assertIn("320 words", text)
-            self.assertIn("Words counted from \"The\" to \"MAE\" inclusive.", " ".join(text.split()))
+            self.assertIn("Only Abstract (EN) detected", text)
+            self.assertIn("Abstract (EN): words counted from \"Cat\" to \"SRC\" inclusive.", " ".join(text.split()))
             self.assertNotIn("Streszczenie (PL)", text)
-            self.assertIn("At least 300 words are recommended.", text)
+            self.assertIn("At least 300 words in total", text)
             build_report_pdf({}, "Thesis", "en", path)
             with fitz.open(path) as pdf:
                 self.assertNotIn("Abstract Word Count", " ".join(page.get_text() for page in pdf))

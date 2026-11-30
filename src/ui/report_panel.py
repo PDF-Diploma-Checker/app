@@ -10,7 +10,7 @@ the rest is in the detailed report.
 import re
 from collections import Counter
 
-from analysis.modules.linguistics.abstract_word_count import RECOMMENDED_MIN_WORDS, abstract_count
+from analysis.modules.linguistics.abstract_word_count import RECOMMENDED_MIN_WORDS, found_abstracts
 from common.figure_findings import figure_details
 from common.findings import (
     assign_finding_ids, finding_category_key, finding_kind, finding_label, finding_text,
@@ -577,9 +577,9 @@ def build_report_panel(report_data, on_download, errors=None, on_page=lambda ind
             lay.addWidget(_bar(t(name).rstrip(":"), f"{_fmt(value)}%", value / 100, color=colour))
         root.addWidget(card)
 
-    # ---- abstract word count: only the abstracts found in the thesis; a notice when the count ran and found none
+    # ---- abstract word count: the sum of the abstracts found; a notice when the count ran and found none
     abstract_words = data.get("abstract_word_count")
-    found = isinstance(abstract_words, dict) and any(lang in abstract_words for lang in ("pl", "en"))
+    found = found_abstracts(abstract_words)
     if isinstance(abstract_words, dict) and not found:
         root.addWidget(_section(t("main.abstract_words_header")))
         card, lay = _card()
@@ -590,13 +590,13 @@ def build_report_panel(report_data, on_download, errors=None, on_page=lambda ind
         root.addWidget(_section(t("main.abstract_words_header")))
         card, lay = _card()
         lay.setSpacing(12)
-        for lang in ("pl", "en"):
-            if lang in abstract_words:
-                count, first, last = abstract_count(abstract_words[lang])
-                colour = styles.SUCCESS if count >= RECOMMENDED_MIN_WORDS else styles.WARNING
-                span = t("main.abstract_words_range", first=first, last=last) if first and last else None
-                lay.addWidget(_bar(t("main.abstract_words_" + lang), t("main.abstract_words_value", count=count),
-                                   count / RECOMMENDED_MIN_WORDS, color=colour, description=span))
+        total = sum(count for _lang, count, _first, _last in found)
+        label = "main.abstract_words_total" if len(found) == 2 else "main.abstract_words_only_" + found[0][0]
+        spans = [t("main.abstract_words_range", name=t("main.abstract_words_" + lang), first=first, last=last)
+                 for lang, _count, first, last in found if first and last]
+        lay.addWidget(_bar(t(label), t("main.abstract_words_value", count=total), total / RECOMMENDED_MIN_WORDS,
+                           color=styles.SUCCESS if total >= RECOMMENDED_MIN_WORDS else styles.WARNING,
+                           description="\n".join(spans) or None))
         lay.addWidget(_label(t("main.abstract_words_recommended", min=RECOMMENDED_MIN_WORDS),
                              f"font-size: 12px; color: {styles.TEXT_2}; {TRANSPARENT}"))
         root.addWidget(card)
