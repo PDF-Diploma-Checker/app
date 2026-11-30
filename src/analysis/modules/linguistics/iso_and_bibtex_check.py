@@ -29,7 +29,7 @@ EQUIVALENT_DATE_FORMATS = [
     {"(yyyy)", "yyyy", "(yyyy, month)", "(yyyy, mon)", "(yyyy, miesiąc)", "(yyyy, mies.)"},
     {"dd mon yyyy", "dd mies. yyyy"},
     {"mon yyyy", "mies. yyyy"},
-    {"yyyy-mm-dd", "yyyy.mm.dd", "yyyy/mm/dd"},
+    {"yyyy-mm-dd", "yyyy-mm", "yyyy.mm.dd", "yyyy/mm/dd"},
     {"dd month yyyy", "dd miesiąc yyyy"},
     {"dd.mm.yyyy", "dd/mm/yyyy", "dd-mm-yyyy"},
 ]
@@ -246,11 +246,12 @@ def dominant(values):
 
 def entry_group(item):
     """Entry kind used for coherence grouping. bibtex_type is not filled by the fast parser,
-    so web pages (URL without DOI / persistent id) are separated from publications - they
-    conventionally use a different date notation (full date vs. year)."""
+    so web pages (URL without DOI / persistent id, or any URL with an access date, e.g. a
+    preprint) are separated from publications - they conventionally use a different date notation (full date vs. year)."""
     if item.bibtex_type:
         return item.bibtex_type
-    return 'online' if is_online(item) and not has_persistent_id(item) else 'publication'
+    web = is_online(item) and (not has_persistent_id(item) or bool(get_text(item.access_date)))
+    return 'online' if web else 'publication'
 
 
 def publication_date(item):
