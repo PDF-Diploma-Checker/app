@@ -23,7 +23,7 @@ DOI_PATTERNS = {
 }
 
 ACCESS_KEYWORD = re.compile(
-    r'(?<!\w)(?:accessed|access(?=[\s:\]\)]*:)|retrieved|cited|(?:data\s+)?dost[eę]pu?)\b[\s:\]\)]*(?:on\s+)?',
+    r'(?<!\w)(?:accessed|access(?=[\s:\]\)]*:)|retrieved|cited|visited|viewed|(?:data\s+)?dost[eę]pu?)\b[\s:\]\)]*(?:on\s+)?',
     re.IGNORECASE)
 ACCESS_DATE_WINDOW = 40
 
@@ -57,6 +57,7 @@ DATE_PATTERNS = {
     rf'(?i)(?<![\w\/\.\-])(?<!\d\.)\d{{1,2}}-(?:{EN_MONTH_SHORT})-{YEAR_PATTERN}\b(?![\w\/\-])(?!\.\d)': 'dd-mon-yyyy',
     rf'(?<![\w\/\.\-])(?<!\d\.)\d{{1,2}}-\d{{1,2}}-{YEAR_PATTERN}\b(?![\w\/\-])(?!\.\d)': 'dd-mm-yyyy',
     rf'(?<![\w\/\.\-])(?<!\d\.)\b{YEAR_PATTERN}-\d{{1,2}}-\d{{1,2}}\b(?![\w\/\-])(?!\.\d)': 'yyyy-mm-dd',
+    rf'(?<![\w\/\.\-])(?<!\d\.)\b{YEAR_PATTERN} ?-(?:0[1-9]|1[0-2])\b(?![\w\/\-])(?!\.\d)': 'yyyy-mm',
     rf'(?<![\w\/\.\-])(?<!\d\.)\d{{1,2}}\.\d{{1,2}}\.{YEAR_PATTERN}\b(?![\w\/\-])(?!\.\d)': 'dd.mm.yyyy',
     rf'(?<![\w\/\.\-])(?<!\d\.)\b{YEAR_PATTERN}\.\d{{1,2}}\.\d{{1,2}}\b(?![\w\/\-])(?!\.\d)': 'yyyy.mm.dd',
     rf'\({YEAR_PATTERN},\s+(?:{EN_MONTH_LONG})(?:\s+\d{{1,2}})?\)': '(yyyy, Month)',

@@ -8,6 +8,7 @@ whole document, the rules of a bibliography) are not asked about.
 import itertools
 import logging
 import string
+from collections import Counter
 
 from analysis.modules.linguistics.decision_log import confirmed_by_model, not_reviewed, rejected_by_model
 from analysis.modules.linguistics.helpers import morf, nlp_pl
@@ -32,6 +33,8 @@ _POLISH_LETTERS = {"a": "ą", "c": "ć", "e": "ę", "l": "ł", "n": "ń", "o": "
 MAX_MISSING_LETTERS = 2
 _ALPHABET = "aąbcćdeęfghijklłmnńoóprsśtuwyzźż"
 MIN_TYPO_LENGTH = 7     # a shorter unknown word is one letter from too many real ones ("stdio": "studio")
+TERM_REPEATS = 3        # an unknown word the thesis uses this often is its term ("progowanie", one letter from
+                        # "promowanie"): the model has to read it
 UNREADABLE_RULES = ("ZDANIA_ZLOZONE",)  # the model calls a missing comma between two clauses correct text
 
 _PROMPTS = {
@@ -156,7 +159,19 @@ def _one_letter_from_polish(match):
                  if candidate != word and _is_polish(candidate) and _is_common(candidate)), None)
 
 
-def _why_not_asked(match, language):
+def _stem(match):
+    """The word without its ending, so that the cases of one term are counted together."""
+    word = match.content.strip(string.punctuation + string.whitespace).lower()
+    return word[:-2] if len(word) >= MIN_TYPO_LENGTH else word
+
+
+def repeated_terms(matches):
+    """The stems of the unknown words that the thesis uses at least TERM_REPEATS times."""
+    counts = Counter(_stem(match) for match in matches if match.category == "TYPOS")
+    return {stem for stem, count in counts.items() if count >= TERM_REPEATS}
+
+
+def _why_not_asked(match, language, terms=frozenset()):
     """Why the model does not read this finding, None when it should."""
     if match.source not in REVIEWED_SOURCES or match.category in FORMAT_RULES:
         return "a rule of the format, the text alone does not settle it"
@@ -171,7 +186,7 @@ def _why_not_asked(match, language):
     fixed = _with_polish_letters(match.content)
     if fixed:
         return f"a typo for certain, the word is {fixed}"
-    near = _one_letter_from_polish(match)
+    near = None if _stem(match) in terms else _one_letter_from_polish(match)
     return f"a typo for certain, one letter from {near}" if near else None
 
 
@@ -233,9 +248,10 @@ def review_findings(matches, language="pl"):
     A finding the model gives no clear answer about stays: a failure of the model must not hide an error of the thesis.
     """
     to_ask = []
+    terms = repeated_terms(matches)
     for match in matches:
         match_language = getattr(match, "language", "") or language
-        reason = _why_not_asked(match, match_language)
+        reason = _why_not_asked(match, match_language, terms)
         if reason:
             not_reviewed(reason, match)
         else:
