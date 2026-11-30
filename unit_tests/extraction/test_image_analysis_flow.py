@@ -468,7 +468,7 @@ class FigureMentionFormsTest(unittest.TestCase):
 
     def test_captions_stay_captions(self):
         for text in ("Rysunek 3.1: Przedstawienie procesu", "Rysunek 3.1. Schemat procesu.", "Rysunek 3.1 Schemat procesu", "Rys. 3.1 Schemat",
-                     "Rysunek 3.1: Schemat procesu zbierania danych o nieruchomościach wykonany w programie [12]"):
+                     "Rysunek 3.1: Schemat pieczenia chleba w domowym piekarniku wykonany w programie [12]"):
             self.assertTrue(is_caption(text, "3.1"), text)
 
 

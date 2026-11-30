@@ -23,20 +23,20 @@ from unit_tests.utils_generate_pdfs import LATEX_COMPILERS, build_latex
 OUTPUT_DIR = Path(__file__).resolve().parent
 
 SENTENCES_TP = [
-    r"Najbardziej popularny model emocji opracowany przez Paula Ekmana.",
-    r"W przyszłości można spodziewać się dalszego wzrostu liczby użytkowników.",
-    r"Wpływ temperatury dyszy na średnią rezystancję próbek.",
+    r"Najbardziej kolorowy latawiec zrobiony przez Jana Kowalskiego.",
+    r"W ogrodzie można doczekać się szybkiego wzrostu wielu kwiatów.",
+    r"Wpływ deszczu na dobry humor kota.",
 ]
 
 SENTENCES_FP = [
-    r"Pracę tę wspierali m.in. A. Staniszewski i B. Gruchelski oraz J. Nowak.",
-    r"Model opisany w pracy K. Dośpiał-Borysiak został rozszerzony o nowe warstwy.",
+    r"Pracę tę wspierali m.in. A. Kowalski i B. Nowak oraz J. Zieliński.",
+    r"Przepis podany w książce K. Nowak-Zielińska został uzupełniony o nowe składniki.",
     r"W 2019 r. Komisja Europejska ogłosiła nowy plan działań.",
-    r"Model przetestowano na nowym zbiorze danych. Wykazał też słabą zdolność adaptacji do zmian oświetlenia.",
-    r"Ból to subiektywne doświadczenie zmysłowe i emocjonalne.",
-    r"Zakotwicza on się w strukturze materiału kompozytowego.",
-    r"Podczas walidacji i testów augmentacja nie była wykorzystywana.",
-    r"Ze względu na odmienny zakres przewidywań wartości straty w obu zadaniach nie były bezpośrednio porównywane.",
+    r"Rower naprawiono w małym warsztacie. Wykazał też dużą odporność na jazdę po lesie.",
+    r"Kot to spokojne zwierzę domowe i futerkowe.",
+    r"Zakotwicza on się w piasku morskim.",
+    r"Podczas burzy i wichury altana nie była używana.",
+    r"Ze względu na długi czas suszenia wartości wilgoci w obu pokojach nie były dokładnie mierzone.",
 ]
 
 DOCUMENTS = {
