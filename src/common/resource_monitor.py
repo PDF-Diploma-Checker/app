@@ -17,11 +17,12 @@ import sys
 import threading
 import time
 
-from common import system_info
+from common import gpu_check, system_info
 
 logger = logging.getLogger(__name__)
 
 _SMOOTH_SAMPLES = 5            # readings averaged for the number shown in the UI
+_OTHERS_EVERY = 4              # which programs hold the video memory is asked every this many samples
 _GPU_QUERY = "utilization.gpu,memory.used,memory.total,temperature.gpu"
 
 
@@ -148,6 +149,7 @@ class ResourceMonitor:
         self._gpu_samples = []
         self._cpu_samples = []
         self._cpu_temps = []
+        self._others, self._reported, self._ticks = [], set(), 0
         self._stop = threading.Event()
         self._thread = None
         self._cpu = CpuSampler()
@@ -157,6 +159,18 @@ class ResourceMonitor:
             self._stop.clear()
             self._thread = threading.Thread(target=self._loop, name="resource-monitor", daemon=True)
             self._thread.start()
+
+    def _other_programs(self):
+        """Other programs on the card, asked now and then; each is written to the log once."""
+        if self._ticks % _OTHERS_EVERY == 0:
+            self._others = gpu_check.other_gpu_processes()
+            for name, used in self._others:
+                if name not in self._reported:
+                    self._reported.add(name)
+                    logger.warning("Another program holds the video memory: %s, %.1f GB. The AI model may not fit "
+                                   "on the card and the analysis will be much slower", name, used / 1024)
+        self._ticks += 1
+        return self._others
 
     def _loop(self):
         while not self._stop.is_set():
@@ -172,6 +186,7 @@ class ResourceMonitor:
                     sample["gpu"] = dict(raw, util=sum(r["util"] for r in recent) / len(recent), util_now=raw["util"])
                 else:
                     sample["gpu"] = None
+                sample["gpu_others"] = self._other_programs()
             if sample["cpu"] is not None:
                 self._cpu_samples.append(sample["cpu"])
             if sample["cpu_temp"] is not None:
