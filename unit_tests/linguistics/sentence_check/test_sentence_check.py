@@ -61,9 +61,9 @@ class TestAbbreviationSplits(unittest.TestCase):
         return [s.text for s in merge_abbreviation_splits(nlp_pl(text).sents)]
 
     def test_initials_before_surname_merged(self):
-        for text in ("Pracę tę wspierali m.in. A. Staniszewski i B. Gruchelski oraz J. Nowak.",
+        for text in ("Pracę tę wspierali m.in. A. Kowalski i B. Nowak oraz J. Zieliński.",
                      "Według F. Kotlera marka jest najważniejszym zasobem przedsiębiorstwa.",
-                     "Model opisany w pracy K. Dośpiał-Borysiak został rozszerzony o nowe warstwy."):
+                     "Przepis podany w książce K. Nowak-Zielińska został uzupełniony o nowe składniki."):
             with self.subTest(text=text):
                 self.assertEqual(self.split(text), [text])
 
@@ -84,22 +84,22 @@ class TestAbbreviationSplits(unittest.TestCase):
 class TestSentenceCheck(unittest.TestCase):
 
     def test_missing_verb_detected(self):
-        self.assertEqual(check("Najbardziej popularny model emocji opracowany przez Paula Ekmana."), ["NO_SUBJECT", "NO_VERB"])
-        self.assertEqual(check("Wpływ temperatury dyszy na średnią rezystancję próbek."), ["NO_VERB"])
+        self.assertEqual(check("Najbardziej kolorowy latawiec zrobiony przez Jana Kowalskiego."), ["NO_SUBJECT", "NO_VERB"])
+        self.assertEqual(check("Wpływ deszczu na dobry humor kota."), ["NO_VERB"])
 
     def test_impersonal_sentence_detected(self):
         # Impersonal sentences are reported on purpose, also when they introduce a list
-        self.assertEqual(check("W przyszłości można spodziewać się dalszego wzrostu liczby użytkowników."), ["NO_SUBJECT"])
+        self.assertEqual(check("W ogrodzie można doczekać się szybkiego wzrostu wielu kwiatów."), ["NO_SUBJECT"])
         self.assertEqual(check("Można wyróżnić następujące rodzaje modulacji sygnału:"), ["NO_SUBJECT"])
 
     def test_correct_sentences_not_detected(self):
-        for text in ("Model przetestowano na nowym zbiorze danych. Wykazał też słabą zdolność adaptacji do zmian oświetlenia.",
-                     "Ból to subiektywne doświadczenie zmysłowe i emocjonalne.",
-                     "Zakotwicza on się w strukturze materiału kompozytowego.",
-                     "Pracę tę wspierali m.in. A. Staniszewski i B. Gruchelski oraz J. Nowak.",
-                     "Podczas walidacji i testów augmentacja nie była wykorzystywana.",
+        for text in ("Rower naprawiono w małym warsztacie. Wykazał też dużą odporność na jazdę po lesie.",
+                     "Kot to spokojne zwierzę domowe i futerkowe.",
+                     "Zakotwicza on się w piasku morskim.",
+                     "Pracę tę wspierali m.in. A. Kowalski i B. Nowak oraz J. Zieliński.",
+                     "Podczas burzy i wichury altana nie była używana.",
                      # spaCy does not mark "wartości" as the subject, the finite form "były" decides
-                     "Ze względu na odmienny zakres przewidywań wartości straty w obu zadaniach nie były bezpośrednio porównywane."):
+                     "Ze względu na długi czas suszenia wartości wilgoci w obu pokojach nie były dokładnie mierzone."):
             with self.subTest(text=text):
                 self.assertEqual(check(text), [])
 
@@ -108,27 +108,27 @@ class TestSentenceCheck(unittest.TestCase):
 
     def test_missing_end_punctuation_not_detected(self):
         # Headings and blocks cut at the end of a page are not sentences
-        self.assertEqual(check("Wpływ temperatury dyszy na średnią rezystancję próbek"), [])
+        self.assertEqual(check("Wpływ deszczu na dobry humor kota"), [])
 
     def test_captions_not_detected(self):
         for text in ("Rys. 2.1 Schemat stanowiska pomiarowego z zaznaczonymi czujnikami.",
-                     "Rys. 1.7. Schematyczne przedstawienie struktury materiału kompozytowego.",
+                     "Rys. 1.7. Schematyczne przedstawienie budowy latawca.",
                      "Źródło: opracowanie własne na podstawie danych GUS."):
             with self.subTest(text=text):
                 self.assertEqual(check(text), [])
 
     def test_oecd_classification_not_detected(self):
         heading = "Field of science and technology according to the OECD classification:"
-        fields = "Engineering and technology, Electrical engineering, electronic engineering and information engineering, Robotics and Automation."
+        fields = "Humanities and the arts, Languages and literature, History and Archaeology."
         self.assertEqual(check(f"{heading} {fields}", "en"), [])
         matches, _ = sentence_check([make_block(heading, 1, "en"), make_block(fields, 2, "en")], set())
         self.assertEqual([m.category for m in matches if m.category in ("NO_SUBJECT", "NO_VERB")], [])
-        self.assertEqual(check("Dziedzina nauki i techniki zgodna z OECD: Inżynieria i technika, automatyka, elektronika i elektrotechnika."), [])
+        self.assertEqual(check("Dziedzina nauki i techniki zgodna z OECD: Nauki humanistyczne, historia, archeologia i literatura."), [])
         # only the heading and the next sentence are skipped
-        self.assertEqual(check(f"{heading} {fields} Wpływ temperatury dyszy na średnią rezystancję próbek."), ["NO_VERB"])
+        self.assertEqual(check(f"{heading} {fields} Wpływ deszczu na dobry humor kota."), ["NO_VERB"])
 
     def test_oecd_on_abstract_page_not_detected(self):
-        fields = "Engineering and technology, Electrical engineering, electronic engineering and information engineering, Robotics and Automation."
+        fields = "Humanities and the arts, Languages and literature, History and Archaeology."
 
         def on_page(text, block_id, page):
             block = make_block(text, block_id, "en")
@@ -167,10 +167,10 @@ class TestGeneratedPdfs(unittest.TestCase):
 
     def test_tp_missing_subject_or_verb(self):
         expected = [
-            ("NO_SUBJECT", "Najbardziej popularny model emocji opracowany przez Paula Ekmana."),
-            ("NO_VERB", "Najbardziej popularny model emocji opracowany przez Paula Ekmana."),
-            ("NO_SUBJECT", "W przyszłości można spodziewać się dalszego wzrostu liczby użytkowników."),
-            ("NO_VERB", "Wpływ temperatury dyszy na średnią rezystancję próbek."),
+            ("NO_SUBJECT", "Najbardziej kolorowy latawiec zrobiony przez Jana Kowalskiego."),
+            ("NO_VERB", "Najbardziej kolorowy latawiec zrobiony przez Jana Kowalskiego."),
+            ("NO_SUBJECT", "W ogrodzie można doczekać się szybkiego wzrostu wielu kwiatów."),
+            ("NO_VERB", "Wpływ deszczu na dobry humor kota."),
         ]
         for compiler in LATEX_COMPILERS:
             with self.subTest(compiler=compiler):
