@@ -49,6 +49,10 @@ class TestNamesAreNotAcronyms(unittest.TestCase):
         text = "Trening przyspieszono na kartach RTX, a obliczenia przeniesiono na GPU."
         self.assertNotIn("RTX", reported([text]))
 
+    def test_microsd_needs_no_expansion(self):
+        text = "Jako pamięć masową wykorzystano kartę pamięci microSD, z której wczytywany jest system."
+        self.assertNotIn("microSD", reported([text]))
+
     def test_real_undefined_acronym_still_reported(self):
         text = "Procedura obejmuje szum pomiarowy w odczytach enkoderów i jednostki IMU oraz losowe impulsy."
         self.assertIn("IMU", reported([text]))
