@@ -55,6 +55,12 @@ Return the result EXCLUSIVELY in JSON format with the following structure:
 }}
 """
 
+# a section with such a heading is the literature review wherever it is
+SECTION_KEYWORDS = ("przegląd literatury", "stan wiedzy", "state of the art", "przegląd rozwiązań",
+                    "istniejące rozwiązania", "analiza literatury", "przegląd badań", "stan obecny",
+                    "literature review", "related work", "existing solutions")
+
+
 def get_sota_chapter(blocks: list, language: str = "pl"):
     """Select the best SOTA chapter candidate and return metadata and content."""
     if not blocks:

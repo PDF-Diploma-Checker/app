@@ -20,7 +20,7 @@ from analysis.modules.llm.llama_factory import make_llama
 logger = logging.getLogger(__name__)
 
 MAX_FRAGMENT_CHARS = 1600
-MAX_NEW_TOKENS = 64
+MAX_NEW_TOKENS = 128
 N_CTX = 2048
 N_THREADS = max((os.cpu_count() or 4) - 1, 1)
 N_BATCH = 512
