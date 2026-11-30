@@ -31,7 +31,7 @@ SENTENCES_TP = [
 
 SENTENCES_FP = [
     r"Na maszcie powiewała flaga biało-czerwona przez cały dzień.",
-    r"System zbudowano w architekturze serwer–klient z jednym serwerem.",
+    r"Kabel łączy parę serwer–klient w jednej szafie.",
     r"Badania prowadzono w okresie maj–czerwiec na terenie kampusu.",
     r"Dane zebrano w latach 1990–2000 w trzech miastach.",
     r"Do napędu użyto serwomechanizmu SG90 - 30 sztuk zamówiono od razu.",

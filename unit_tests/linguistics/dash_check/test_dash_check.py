@@ -158,7 +158,7 @@ class TestEnDashWithoutSpaces(unittest.TestCase):
                 self.assertEqual(run_check(text), [])
 
     def test_chain_not_flagged(self):
-        self.assertEqual(run_check("Komunikacja na odcinku serwer–klient–ESP32 działała."), [])
+        self.assertEqual(run_check("Kabel na trasie serwer–klient–ESP32 był długi."), [])
         self.assertEqual(run_check("Potok biało–czerwono–zielony był testowy."), [])
 
 
