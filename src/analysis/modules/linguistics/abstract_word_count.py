@@ -7,7 +7,7 @@ also ends the section, so a thesis without a keywords line is not counted to its
 
 import re
 
-RECOMMENDED_MIN_WORDS = 300
+RECOMMENDED_MIN_WORDS = 300  # both abstracts together
 
 _TITLES = {'streszczenie': 'pl', 'abstrakt': 'pl', 'abstract': 'en'}
 _STOP = re.compile(r'słowa\s+kluczowe|key\s*words|dziedzina\s+nauki|fields?\s+of\s+science', re.IGNORECASE)
@@ -77,3 +77,10 @@ def abstract_count(value):
         return int(value), '', ''
     except (TypeError, ValueError):
         return 0, '', ''
+
+
+def found_abstracts(value):
+    """[(language, count, first word, last word)] of the abstracts in a saved result, Polish first."""
+    if not isinstance(value, dict):
+        return []
+    return [(language, *abstract_count(value[language])) for language in ('pl', 'en') if language in value]

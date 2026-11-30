@@ -18,12 +18,12 @@ def doc(*blocks):
 class AbstractWordCountTest(unittest.TestCase):
     def test_polish_and_english_abstracts_until_keywords(self):
         document = doc(('heading', 'PRACA DYPLOMOWA'),
-                       ('heading', 'STRESZCZENIE'), ('paragraph', 'W pracy przedstawiono algorytm (ang. Model Predictive Control, MPC).'),
-                       ('paragraph', 'Zespół filtrów Kalmana dopasowuje się.'),
-                       ('keywords', 'Słowa kluczowe: filtr Kalmana, sterowanie'),
-                       ('heading', 'ABSTRACT'), ('paragraph', 'The thesis presents a decision-support algorithm.'),
-                       ('acronyms', 'Keywords: Kalman filter'), ('heading', '1. WSTĘP'), ('paragraph', 'Tekst pracy.'))
-        self.assertEqual(count_abstract_words(document), {'pl': 14, 'en': 6})
+                       ('heading', 'STRESZCZENIE'), ('paragraph', 'Rudy kot śpi spokojnie (ang. Sleeping Red Cat, SRC).'),
+                       ('paragraph', 'Mały pies je kość.'),
+                       ('keywords', 'Słowa kluczowe: kot, pies'),
+                       ('heading', 'ABSTRACT'), ('paragraph', 'A red cat sleeps half-awake.'),
+                       ('acronyms', 'Keywords: cat'), ('heading', '1. WSTĘP'), ('paragraph', 'Tekst pracy.'))
+        self.assertEqual(count_abstract_words(document), {'pl': 13, 'en': 5})
 
     def test_only_polish_abstract(self):
         document = doc(('heading', 'Streszczenie'), ('paragraph', 'Jedno dwa trzy.'),
@@ -40,9 +40,9 @@ class AbstractWordCountTest(unittest.TestCase):
         self.assertEqual(count_abstract_words(document), {'en': 2})
 
     def test_first_and_last_counted_word(self):
-        document = doc(('heading', 'STRESZCZENIE'), ('paragraph', 'W pracy (ang. Mean Absolute Error, MAE).'),
+        document = doc(('heading', 'STRESZCZENIE'), ('paragraph', 'Kot śpi (ang. Sleeping Red Cat, SRC).'),
                        ('heading', 'Słowa kluczowe:'))
-        self.assertEqual(count_with_range(document), {'pl': {'count': 7, 'first': 'W', 'last': 'MAE'}})
+        self.assertEqual(count_with_range(document), {'pl': {'count': 7, 'first': 'Kot', 'last': 'SRC'}})
 
     def test_abstrakt_is_the_polish_abstract(self):
         document = doc(('heading', 'ABSTRAKT'), ('paragraph', 'Jedno dwa trzy.'), ('keywords', 'Słowa kluczowe: x'),

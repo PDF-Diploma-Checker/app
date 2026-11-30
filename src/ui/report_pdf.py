@@ -14,7 +14,7 @@ import re
 
 import fitz
 
-from analysis.modules.linguistics.abstract_word_count import RECOMMENDED_MIN_WORDS, abstract_count
+from analysis.modules.linguistics.abstract_word_count import RECOMMENDED_MIN_WORDS, found_abstracts
 
 from . import styles
 
@@ -54,9 +54,10 @@ STRINGS = {
         "rep_passive_lbl": "Zdania w stronie biernej", "rep_passive_desc": "Stosowana przy opisie procedur badawczych oraz stanu wiedzy.",
         "rep_verbless_lbl": "Równoważniki zdań", "rep_verbless_desc": "Konstrukcje bezorzecznikowe, dopuszczalne głównie w nagłówkach i spisach.",
         "rep_stats_no_data": "Brak dostępnych danych statystycznych (uruchom analizę w Trybie Dokładnym).",
-        "rep_abstract_title": "Liczba słów w streszczeniu", "rep_abstract_desc": "Rekomendowane co najmniej {min} słów.",
+        "rep_abstract_title": "Liczba słów w streszczeniu", "rep_abstract_desc": "Streszczenie i abstract powinny mieć łącznie co najmniej {min} słów (rekomendacja).",
         "rep_abstract_pl": "Streszczenie (PL)", "rep_abstract_en": "Abstract (EN)", "rep_abstract_value": "{count} słów",
-        "rep_abstract_range": "Słowa liczone od \"{first}\" do \"{last}\" włącznie.",
+        "rep_abstract_total": "Łącznie: streszczenie (PL) i abstract (EN)", "rep_abstract_only_pl": "Wykryto tylko streszczenie (PL)", "rep_abstract_only_en": "Wykryto tylko abstract (EN)",
+        "rep_abstract_range": "{name}: słowa liczone od \"{first}\" do \"{last}\" włącznie.",
         "rep_abstract_not_found": "Nie wykryto streszczenia ani abstraktu. Prawdopodobna przyczyna: brak streszczenia lub abstraktu w pracy albo literówka w tytule streszczenia.",
         "rep_abstract_not_found_hint": "Zweryfikuj, czy Twoja uczelnia wymaga obecności streszczenia lub abstraktu.",
         "rep_footer_date": "Data:", "rep_success_saved": "Raport został zapisany pomyślnie:\n{}", "rep_err_gen": "Błąd podczas generowania raportu:\n{}",
@@ -98,9 +99,10 @@ STRINGS = {
         "rep_passive_lbl": "Passive voice sentences", "rep_passive_desc": "Used when describing research procedures and state of knowledge.",
         "rep_verbless_lbl": "Sentence equivalents", "rep_verbless_desc": "Verbless constructions, acceptable mainly in headers and lists.",
         "rep_stats_no_data": "No statistical data available (run analysis in Detailed Mode).",
-        "rep_abstract_title": "Abstract Word Count", "rep_abstract_desc": "At least {min} words are recommended.",
+        "rep_abstract_title": "Abstract Word Count", "rep_abstract_desc": "At least {min} words in total (Polish and English abstract together) are recommended.",
         "rep_abstract_pl": "Streszczenie (PL)", "rep_abstract_en": "Abstract (EN)", "rep_abstract_value": "{count} words",
-        "rep_abstract_range": "Words counted from \"{first}\" to \"{last}\" inclusive.",
+        "rep_abstract_total": "Total: Streszczenie (PL) and Abstract (EN)", "rep_abstract_only_pl": "Only Streszczenie (PL) detected", "rep_abstract_only_en": "Only Abstract (EN) detected",
+        "rep_abstract_range": "{name}: words counted from \"{first}\" to \"{last}\" inclusive.",
         "rep_abstract_not_found": "No abstract (STRESZCZENIE, ABSTRAKT or ABSTRACT) detected. Likely cause: the abstract is missing or its title has a typo.",
         "rep_abstract_not_found_hint": "Check whether your university requires an abstract.",
         "rep_footer_date": "Date:", "rep_success_saved": "Report saved successfully:\n{}", "rep_err_gen": "Error during report generation:\n{}",
@@ -654,21 +656,19 @@ def _content(w, s, data):
     else:
         w.card([w.r_note(s["rep_stats_no_data"], "off")])
 
-    # ---- abstract word count: only the abstracts found in the thesis; a notice when the count ran and found none
+    # ---- abstract word count: the sum of the abstracts found; a notice when the count ran and found none
     abstract_words = data.get("abstract_word_count")
-    found = isinstance(abstract_words, dict) and any(lang in abstract_words for lang in ("pl", "en"))
+    found = found_abstracts(abstract_words)
     if isinstance(abstract_words, dict) and not found:
         w.heading(s["rep_abstract_title"])
         w.card([w.r_note(s["rep_abstract_not_found"], "warn"), w.r_gap(4),
                 w.r_text(s["rep_abstract_not_found_hint"], 9.5, color=C["text2"])], keep=True)
     if found:
         w.heading(s["rep_abstract_title"], s["rep_abstract_desc"].format(min=RECOMMENDED_MIN_WORDS))
-        rows = []
-        for lang in ("pl", "en"):
-            if lang in abstract_words:
-                count, first, last = abstract_count(abstract_words[lang])
-                colour = C["success"] if count >= RECOMMENDED_MIN_WORDS else C["warning"]
-                span = s["rep_abstract_range"].format(first=first, last=last) if first and last else None
-                rows += [w.r_bar(s["rep_abstract_" + lang], s["rep_abstract_value"].format(count=count),
-                                 count / RECOMMENDED_MIN_WORDS, span, color=colour), w.r_gap(6)]
-        w.card(rows[:-1], keep=True)
+        total = sum(count for _lang, count, _first, _last in found)
+        label = s["rep_abstract_total"] if len(found) == 2 else s["rep_abstract_only_" + found[0][0]]
+        rows = [w.r_bar(label, s["rep_abstract_value"].format(count=total), total / RECOMMENDED_MIN_WORDS,
+                        color=C["success"] if total >= RECOMMENDED_MIN_WORDS else C["warning"])]
+        rows += [w.r_text(s["rep_abstract_range"].format(name=s["rep_abstract_" + lang], first=first, last=last), 9,
+                          color=C["text2"]) for lang, _count, first, last in found if first and last]
+        w.card(rows, keep=True)
