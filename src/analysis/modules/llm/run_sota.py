@@ -1,7 +1,7 @@
 """Run SOTA chapter extraction, scoring, and console reporting utilities."""
 
 from dataclasses import dataclass
-from .find_sota import get_sota_chapter
+from .find_sota import SECTION_KEYWORDS, get_sota_chapter
 from .evaluate_sota import analyze_sota_chapter, free_sota_memory
 from .config import THESIS_PATH, LANGUAGE
 import re
@@ -69,10 +69,38 @@ def adapt_extraction_to_blocks(mapped_doc):
     return blocks
 
 
+def literature_sections(mapped_doc, first_id):
+    """Numbered sections whose own heading names the literature review ("1.1. Przegląd literatury"), each with its
+    subsections. By chapters alone they are lost inside "1. Wstęp i cel pracy"."""
+    sections, title, level, content = [], None, 0, []
+
+    def close():
+        if title and not is_toc_like("\n".join(content)):
+            sections.append(ChapterBlock(id=first_id + len(sections), title=title, content="\n".join(content)))
+
+    for block in mapped_doc.logical_blocks:
+        text = getattr(block, "content", "").strip()
+        if not text:
+            continue
+        number = re.match(r"(\d+(?:\.\d+)*)\.?\s", text) if getattr(block, "type", "") == "heading" else None
+        if number:
+            depth = number.group(1).count(".") + 1
+            if title and depth <= level:
+                close()
+                title, content = None, []
+            if not title and depth > 1 and any(word in text.lower() for word in SECTION_KEYWORDS):
+                title, level = re.sub(r"\s+\d+$", "", text), depth
+        if title:
+            content.append(text)
+    close()
+    return sections
+
+
 def get_final_sota_report(mapped_doc, language: str = LANGUAGE):
     """Run SOTA chapter selection and scoring, returning a compact summary tuple."""
     
     sota_blocks = adapt_extraction_to_blocks(mapped_doc)
+    sota_blocks += literature_sections(mapped_doc, len(sota_blocks) + 1)
 
     s_id, s_title, s_method, s_citations, s_content = get_sota_chapter(sota_blocks, language)
     
