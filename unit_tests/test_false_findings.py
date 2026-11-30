@@ -5,7 +5,11 @@ from types import SimpleNamespace
 
 from analysis.modules.linguistics.bibliography_check import extract_fields
 from analysis.modules.linguistics.iso_and_bibtex_check import date_formats_match
-from analysis.modules.llm.linguistic_review import repeated_terms
+
+try:
+    from analysis.modules.llm.linguistic_review import repeated_terms
+except ImportError:     # the build of the CI has no AI libraries
+    repeated_terms = None
 
 
 
@@ -25,6 +29,7 @@ class BibliographyDates(unittest.TestCase):
         self.assertTrue(date_formats_match("yyyy-mm", "yyyy-mm-dd"))
 
 
+@unittest.skipIf(repeated_terms is None, "AI libraries are not available")
 class RepeatedTerms(unittest.TestCase):
     def test_a_word_used_in_many_places_is_a_term(self):
         words = ["progowanie", "progowaniu", "progowania", "czworokątu", "czworokątu"]
