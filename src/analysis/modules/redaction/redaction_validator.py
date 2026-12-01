@@ -1093,6 +1093,21 @@ class RedactionValidator:
                     if error:
                         self.errors.append(error)
 
+    def _formula_below(self, page_number, bottom_y):
+        """
+        True when a displayed formula stands lower on the page. The paragraph goes on with it ("... the formula:" /
+        formula / "where:" on the next page), so its first line is not left alone at the bottom of the page.
+        """
+        if not self.document_data_linguistics:
+            return False
+        artifacts = self.document_data_linguistics.floating_elements.page_artifacts
+        return any(
+            artifact.page_number == page_number
+            and artifact.type.startswith("math")
+            and (artifact.bbox[1] + artifact.bbox[3]) / 2 > bottom_y
+            for artifact in artifacts
+        )
+
     def _handle_szewc(self, block, szewc_which):
         """
         Calculates the precise bounding box for the isolated words constituting
@@ -1128,6 +1143,9 @@ class RedactionValidator:
         right_x = pieces[-1][2][2]
         top_y = min([piece[2][1] for piece in pieces])
         bottom_y = max([piece[2][3] for piece in pieces])
+        if self._formula_below(page_number, bottom_y):
+            return
+
         szewc_bbox = (
             round(left_x, 2),
             round(top_y, 2),
