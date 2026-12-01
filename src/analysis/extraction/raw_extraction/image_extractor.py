@@ -13,6 +13,11 @@ logger = logging.getLogger(__name__)
 
 VECTOR_RENDER_ZOOM = fitz.Matrix(3, 3)      # 216 DPI: at the default 72 DPI the vision model misreads the small print of a chart
 
+CAPTION_START = re.compile(
+    r"(?i)^(?:rys(?:unek)?\.?|fot\.?|ilustracja|wykres|rycina|schemat|diagram|grafika|figure|fig\.?|photo|img|image|schema|chart|plot)"
+    r"\s*(?:\d+|(?-i:[A-Z])(?![^\W\d_]))(?:\.\d+)*\.?"
+)
+
 def get_raster_figure_numbers(document_data: DocumentData) -> List[str]:
     if not document_data or not getattr(document_data, "pages", None):
         return []
@@ -89,7 +94,7 @@ def find_image_description(image_bbox, text_blocks, priority_side=None):
             return ""
         starts = []
         for idx, (_, _, text, _) in enumerate(block_list):
-            match = re.match(r"^(?:rys(?:unek)?\.?|fot\.?|ilustracja|wykres|rycina|schemat|diagram|grafika|figure|fig\.?|photo|img|image|schema|chart|plot)\s*(?:\d+|(?-i:[A-Z])(?![^\W\d_]))(?:\.\d+)*\.?", text, re.I)
+            match = CAPTION_START.match(text)
             if match and not re.match(r"(?:przedstawia|pokazuje|ilustruje|prezentuje|shows|illustrates|presents)\b", text[match.end():].lstrip(" .:-–—"), re.I):
                 starts.append(idx)
         if not starts:
@@ -401,6 +406,19 @@ def extract_vector_graphics(
         bbox = merged_bboxes[i]
 
         if bbox.width > min_physical_width and bbox.height > min_physical_width:
+            # The figure ends where its caption starts: a short further line of the caption does not start with
+            # "Rys." and would be taken for a label, pulling the whole caption into the figure.
+            caption_top = min(
+                (
+                    line.bbox[1]
+                    for t_block in cur_page.text_blocks
+                    for line in t_block.lines
+                    if line.bbox[1] >= bbox.y1 - 2
+                    and line.bbox[0] < bbox.x1 and line.bbox[2] > bbox.x0
+                    and CAPTION_START.match(" ".join(s.text for s in line.spans).strip())
+                ),
+                default=None,
+            )
             changed_text = True
             while changed_text:
                 changed_text = False
@@ -412,6 +430,9 @@ def extract_vector_graphics(
                         t_rect = fitz.Rect(line.bbox)
                         if search_area.intersects(t_rect) and not bbox.contains(t_rect):
                             if t_rect.width > content_width * 0.40:
+                                continue
+
+                            if caption_top is not None and t_rect.y0 >= caption_top - 1:
                                 continue
 
                             line_text = " ".join([s.text for s in line.spans]).strip()
@@ -436,7 +457,10 @@ def extract_vector_graphics(
                             changed_text = True
                 bbox = new_bbox
 
-            merged_bboxes[i] = bbox + (-5, -5, 5, 5)
+            bbox = bbox + (-5, -5, 5, 5)
+            if caption_top is not None:
+                bbox.y1 = min(bbox.y1, caption_top)
+            merged_bboxes[i] = bbox
 
     for i, bbox in enumerate(merged_bboxes):
         if bbox.width > min_physical_width and bbox.height > min_physical_width:
