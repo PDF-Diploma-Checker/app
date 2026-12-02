@@ -30,6 +30,10 @@ logger = logging.getLogger(__name__)
 
 EMPTY_SUMMARY_MARK = "["     # "[BRAK TREŚCI W SEKCJI]", "[PUSTY FRAGMENT]"
 MIN_SECTIONS_FOR_COHESION = 3
+# A faithful summary is close to the text it was made from (0.47 to 0.98 on 105 sections of two theses), one the model made up is not
+# (0.12 to 0.28). Below this the summary says nothing about the section.
+MIN_FAITHFULNESS = 0.35
+MAX_CONTENT_CHARS = 1600     # what the summary was made from
 
 
 def normalize_text(text):
@@ -52,6 +56,38 @@ def get_summary_text_for_embedding(text):
 
     text = normalize_text(text)
     return f"search_document: {text}"
+
+
+def summary_faithfulness(model, summary, content):
+    """Cosine similarity of a summary and the text of its section: how much of the summary is about that text."""
+
+    embeddings = model.encode(
+        [normalize_text(summary), normalize_text(content)[:MAX_CONTENT_CHARS]],
+        convert_to_numpy=True,
+        normalize_embeddings=True,
+    )
+    return float(cosine_similarity(embeddings[:1], embeddings[1:]).flatten()[0])
+
+
+def drop_unfaithful_summaries(model, items, valid_indices):
+    """Indices of the summaries that match their section. A summary the model made up (a section about gestures
+    summarised as social perception) is marked, logged and left out: it must not make the section look off topic."""
+
+    kept = []
+    for idx in valid_indices:
+        item = items[idx]
+        if not item.get("content"):
+            kept.append(idx)
+            continue
+        item["summary_faithfulness"] = summary_faithfulness(model, item["summary"], item["content"])
+        if item["summary_faithfulness"] >= MIN_FAITHFULNESS:
+            kept.append(idx)
+            continue
+        item["has_content"] = False
+        item["summary_unfaithful"] = True
+        logger.warning("The summary of %r does not match the text of the section (similarity %.2f), the section is not "
+                       "rated: %s", item.get("display"), item["summary_faithfulness"], item["summary"])
+    return kept
 
 
 def compute_similarity_for_summaries(purpose, summaries, embedding_model=EMBEDDING_MODEL):
@@ -95,6 +131,13 @@ def compute_similarity_for_summaries(purpose, summaries, embedding_model=EMBEDDI
             trust_remote_code=True,
             device=device,
         )
+
+        valid_indices = drop_unfaithful_summaries(model, items, valid_indices)
+        texts = [get_summary_text_for_embedding(items[idx]["summary"]) for idx in valid_indices]
+        if not texts:
+            for item in items:
+                item["cosine_similarity"] = 0.0
+            return {"purpose": purpose, "items": items, "average_similarity": 0.0}
 
         text_embeddings = model.encode(
             texts,
