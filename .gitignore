@@ -33,9 +33,10 @@ smoke_test.log
 DiplomaChecker
 .venv-build-base
 .venv-build-cpu
+.venv-build-gpu
 DiplomaChecker-linux-cpu.tar.gz
 DiplomaChecker-linux-gpu.tar.gz
-DiplomaChecker-linux-cli.tar.gz
+DiplomaChecker-linux-cli*.tar.gz
 DiplomaChecker-linux-base
 DiplomaChecker-linux-cpu
 /release_files/

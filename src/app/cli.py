@@ -58,6 +58,9 @@ COMMANDS = {
     "open": ("otworz", "open", (), None),
     "save": ("zapisz", "save", (), "cli.arg_path"),
     "locale": ("jezyk", "language", ("lang",), "cli.arg_lang"),
+    "images": ("grafiki", "figures", ("obrazy", "images"), "cli.arg_images"),
+    "ai": ("ai", "ai", (), "cli.arg_ai"),
+    "models": ("modele", "models", (), "cli.arg_models"),
     "help": ("pomoc", "help", ("?", "h"), None),
     "quit": ("wyjdz", "quit", ("exit", "q", "koniec"), None),
 }
@@ -138,6 +141,7 @@ class Session:
     def __init__(self, console, mode="fast", language="pl", config_path=None, out_dir=None):
         self.console = console
         self.mode = mode
+        self.check_images = True
         self.language = language
         self.config_path = config_path
         self.out_dir = out_dir
@@ -155,7 +159,11 @@ class Session:
 
     def status_line(self):
         config = Path(self.config_path).name if self.config_path else t("cli.config_default")
-        return t("cli.status", mode=t(f"cli.mode_{self.mode}"), lang=self.language, config=config)
+        line = t("cli.status", mode=t(f"cli.mode_{self.mode}"), lang=self.language, config=config)
+        if self.mode == "detailed":
+            from app import cli_ai
+            line += t("cli.status_ai", device=cli_ai.short_device())
+        return line
 
     def resolve(self, text):
         path = Path(clean_path(text))
@@ -175,6 +183,8 @@ class Session:
             if not are_ai_models_downloaded():
                 self.error(t("cli.models_missing"))
                 return False
+            from app import cli_ai
+            cli_ai.ensure_configured(self)
         self.mode = wanted
         return True
 
@@ -231,76 +241,105 @@ class Session:
         code = EXIT_OK if self.save_annotated(self.default_output(path)) else EXIT_FAILED
         llm_result = getattr(outcome, "llm_result", None)
         if isinstance(llm_result, dict) and llm_result:
+            if self.mode == "detailed":
+                from app import cli_ai
+                cli_ai.show_result(self, llm_result)
             self.save_report(path, llm_result)
         return code
 
-    def _run(self, path):
-        """The analysis in a thread, with a progress bar; Ctrl+C cancels it. Returns the FinalReport, the exception
-        that stopped it or "cancelled"."""
-        from analysis.modules.llm.config import download_specific_language
-        from app.entry import run_analysis_for_pdf
-        from common import crash_log, run_control
+    def background(self, first_text, work, poll=None):
+        """Run work(report, token) in a thread with a progress bar; Ctrl+C cancels it (a second Ctrl+C ends the
+        program). report(value, text) moves the bar (value -1: only the text). poll(stage text) -> (value, text) is
+        asked every second instead, when the bar follows something else (the size of a download).
+        Returns ("done", result), ("error", exception) or ("cancelled", None)."""
+        from common import run_control
         from common.cancellation import AnalysisCancelled, CancelToken
 
         token = CancelToken()
         outcome = {}
+        stage = {"text": first_text}
         progress = Progress(SpinnerColumn(), TextColumn("{task.description}"), BarColumn(), TaskProgressColumn(),
                             TimeElapsedColumn(), console=self.console, transient=True)
-        task = progress.add_task(t("analysis.checking_language"), total=100)
+        task = progress.add_task(escape(first_text), total=100)
 
         def report(value, text):
             token.check()
+            if text:
+                stage["text"] = str(text)
+            if poll is not None:
+                return
             if value is not None and value >= 0:
-                progress.update(task, completed=value, description=escape(str(text)))
+                progress.update(task, completed=value, description=escape(stage["text"]))
             else:
-                progress.update(task, description=escape(str(text)))
+                progress.update(task, description=escape(stage["text"]))
 
         def problem(title, text, _popup=False):
             progress.console.print(escape(t("cli.problem", title=title, text=text)), style="yellow", highlight=False)
 
-        def work():
+        def target():
             run_control.bind(token, report, problem)
-            crash_log.analysis_started(path)
             try:
-                download_specific_language(self.language)
-                outcome["report"] = run_analysis_for_pdf(
-                    pdf_path=str(path), config_path=self.config_path, progress_callback=report,
-                    use_llm=self.mode == "detailed", language=self.language, check_images=True,
-                    cancel_token=token)
+                outcome["result"] = work(report, token)
             except AnalysisCancelled:
                 outcome["cancelled"] = True
             except BaseException as e:      # noqa: BLE001 (shown to the user, the log has the trace)
-                logger.exception("Analysis failed")
+                logger.exception("Background work failed")
                 outcome["error"] = e
             finally:
-                crash_log.analysis_finished()
                 run_control.unbind()
+
+        thread = threading.Thread(target=target, name="cli-work", daemon=True)
+        with progress:
+            self.say(t("cli.ctrl_c_hint"), "dim")
+            thread.start()
+            polled = 0.0
+            while thread.is_alive():
+                try:
+                    thread.join(0.2)
+                    if poll is not None and not token.is_cancelled() and time.monotonic() - polled >= 1:
+                        polled = time.monotonic()
+                        value, text = poll(stage["text"])
+                        progress.update(task, completed=value, description=escape(text))
+                except KeyboardInterrupt:
+                    if token.is_cancelled():
+                        raise
+                    token.cancel()
+                    progress.update(task, description=t("cli.cancelling"))
+        if token.is_cancelled() or outcome.get("cancelled"):
+            return "cancelled", None
+        if "error" in outcome:
+            return "error", outcome["error"]
+        return "done", outcome.get("result")
+
+    def _run(self, path):
+        """The analysis in the background. Returns the FinalReport, the exception that stopped it or "cancelled"."""
+        from analysis.modules.llm.config import download_specific_language
+        from app.entry import run_analysis_for_pdf
+        from common import crash_log
+
+        def work(report, token):
+            crash_log.analysis_started(path)
+            try:
+                download_specific_language(self.language)
+                return run_analysis_for_pdf(
+                    pdf_path=str(path), config_path=self.config_path, progress_callback=report,
+                    use_llm=self.mode == "detailed", language=self.language, check_images=self.check_images,
+                    cancel_token=token)
+            finally:
+                crash_log.analysis_finished()
 
         previous = os.getcwd()
         os.chdir(work_dir())
-        thread = threading.Thread(target=work, name="analysis", daemon=True)
         try:
-            with progress:
-                self.say(t("cli.ctrl_c_hint"), "dim")
-                thread.start()
-                while thread.is_alive():
-                    try:
-                        thread.join(0.2)
-                    except KeyboardInterrupt:
-                        if token.is_cancelled():
-                            raise
-                        token.cancel()
-                        progress.update(task, description=t("cli.cancelling"))
+            kind, value = self.background(t("analysis.checking_language"), work)
         finally:
             os.chdir(previous)
-        if token.is_cancelled():
+        if kind == "cancelled":
             # Ctrl+C in a terminal reaches LanguageTool (Java) too, and it ends: the next analysis starts a new one
             from common import process_guard
             process_guard._close_language_tools()
             return "cancelled"
-        if "error" in outcome:
-            return outcome["error"]
-        return outcome.get("report") if "report" in outcome else "cancelled"
+        return value
 
     # ------------------------------------------------------------------ output
     def default_output(self, path):
@@ -490,6 +529,19 @@ class Session:
                 i18n.set_locale(plain(arg))
                 save_program_locale(plain(arg))
                 self.say(t("cli.set_ui"))
+        elif cid == "images":
+            value = plain(arg)
+            if value in t("cli.yes_values").split(",") or value in t("cli.no_values").split(","):
+                self.check_images = value in t("cli.yes_values").split(",")
+                self.say(t("cli.set_images", state=t("cli.state_on" if self.check_images else "cli.state_off")))
+            else:
+                self.error(t("cli.bad_value", values=t("cli.arg_images").replace("|", ", ")))
+        elif cid == "ai":
+            from app import cli_ai
+            cli_ai.command(self, arg)
+        elif cid == "models":
+            from app import cli_ai
+            cli_ai.models_command(self, arg)
         elif cid == "list":
             self.list_findings(arg)
         elif cid == "page":
@@ -544,9 +596,14 @@ def make_completer(session):
                 yield from json_paths.get_completions(sub, complete_event)
             elif cid == "save":
                 yield from any_paths.get_completions(sub, complete_event)
-            elif cid in ("mode", "lang", "locale"):
-                words = {"mode": [names[0] if i18n.current_locale() == "pl" else names[1] for names in MODES.values()],
-                         "lang": list(LANGS), "locale": list(LANGS)}[cid]
+            elif cid in ("mode", "lang", "locale", "images", "ai", "models"):
+                pl = i18n.current_locale() == "pl"
+                words = {"mode": [names[0] if pl else names[1] for names in MODES.values()],
+                         "lang": list(LANGS), "locale": list(LANGS),
+                         "images": ["tak", "nie"] if pl else ["yes", "no"],
+                         "ai": (["sprawdz", "cpu", "gpu", "profil", "folder"] if pl
+                                else ["check", "cpu", "gpu", "profile", "folder"]),
+                         "models": ["pobierz"] if pl else ["download"]}[cid]
                 yield from WordCompleter(words).get_completions(sub, complete_event)
             elif cid == "list" and session.findings:
                 titles = [session.category_title(k, r) for k, r, _i in session._groups()]
@@ -655,6 +712,16 @@ def smoke_test():
             importlib.import_module(name)
         except Exception as e:      # noqa: BLE001
             failures.append(f"import {name}: {e!r}")
+    from analysis.modules.llm.config import llm_runtime_available
+    if llm_runtime_available():     # cli-cpu, cli-gpu: as the smoke test of the window version
+        for name in ("app.cli_ai", "app.llm_process", "common.gpu_check", "llama_cpp", "analysis.modules.llm.similarity",
+                     "analysis.modules.llm.get_grade", "analysis.modules.llm.image_analysis.run_image",
+                     "analysis.modules.llm.image_analysis.font_checker",
+                     "analysis.modules.llm.image_analysis.image_quality_checker"):
+            try:
+                importlib.import_module(name)
+            except Exception as e:      # noqa: BLE001
+                failures.append(f"import {name}: {e!r}")
     try:
         import spacy
         for model in ("pl_core_news_lg", "en_core_web_lg"):
@@ -690,10 +757,13 @@ def _version(ctx, _param, value):
               help="Folder na PDF z uwagami (domyślnie obok pracy) / folder for the annotated PDF")
 @click.option("--program-lang", "program_locale", type=click.Choice(LANGS),
               help="Język komunikatów programu / language of the program")
+@click.option("--no-images", is_flag=True, help="Tryb szczegółowy bez oceny grafik / detailed mode without rating figures")
+@click.option("--download-models", is_flag=True,
+              help="Pobierz brakujące modele AI przed analizą (cli-cpu, cli-gpu) / download missing AI models first")
 @click.option("--accept-terms", is_flag=True, help="Akceptuję licencję i warunki / I accept the terms of use")
 @click.option("--version", is_flag=True, expose_value=False, is_eager=True, callback=_version)
 @click.option("--smoke-test", is_flag=True, expose_value=False, is_eager=True, hidden=True, callback=_smoke)
-def main(pdf, mode, language, config_path, out_dir, program_locale, accept_terms):
+def main(pdf, mode, language, config_path, out_dir, program_locale, no_images, download_models, accept_terms):
     """DiplomaChecker: bez argumentów rozpoczyna sesję w terminalu; z plikami PDF sprawdza je i kończy działanie.
 
     Without arguments it starts a terminal session; with PDF files it checks them and exits."""
@@ -711,6 +781,14 @@ def main(pdf, mode, language, config_path, out_dir, program_locale, accept_terms
         process_guard.exit_now(EXIT_FAILED)
 
     session = Session(console, out_dir=os.path.abspath(out_dir) if out_dir else None)
+    session.check_images = not no_images
+    if download_models:
+        from app import cli_ai
+        if not cli_ai.available():
+            console.print(escape(t("cli.ai_unavailable")), style="red", highlight=False)
+            process_guard.exit_now(EXIT_FAILED)
+        if not cli_ai.download(session):
+            process_guard.exit_now(EXIT_FAILED)
     ok = session.set_mode(mode) and session.set_language(language)
     ok = ok and (config_path is None or session.set_config(config_path))
     if not ok:
