@@ -1,0 +1,144 @@
+# Builds the terminal version (src/app/cli.py, DiplomaChecker-cli.spec) for Linux and Windows on GitHub runners: no
+# Windows computer, no CUDA toolkit and no NVIDIA card needed. Run it by hand (Actions > Build CLI > Run workflow).
+#
+# The result of each variant is an artifact with DiplomaChecker-<linux|windows>-<variant>.tar.gz / .zip; an archive
+# above GitHub's 2 GiB per release file is cut into .001, .002, ... (as the release files of the window version) and
+# comes with a .sha256 of the whole archive. Nothing is uploaded to a release: add the files to one by hand, e.g.
+#   gh release upload v0.9.0 DiplomaChecker-*-cli* -R PDF-Diploma-Checker/diploma-checker-download
+# The download page (diploma-checker-download) finds them by these names.
+#
+# Variants: cli (no AI, fast mode only), cli-cpu (AI on the processor), cli-gpu (AI with CUDA, builds for hours).
+
+name: Build CLI
+
+on:
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: "Which systems: all, or a comma separated list (linux,windows)"
+        required: false
+        default: "all"
+      variants:
+        description: "Which variants: all, or a comma separated list (cli,cli-cpu,cli-gpu)"
+        required: false
+        default: "all"
+      ref:
+        description: "Commit, branch or tag to build (empty = the branch the workflow runs on)"
+        required: false
+        default: ""
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      linux: ${{ steps.pick.outputs.linux }}
+      windows: ${{ steps.pick.outputs.windows }}
+    steps:
+      - id: pick
+        env:
+          PLATFORMS: ${{ inputs.platforms }}
+          VARIANTS: ${{ inputs.variants }}
+        run: |
+          if [ -z "$PLATFORMS" ] || [ "$PLATFORMS" = "all" ]; then PLATFORMS="linux,windows"; fi
+          if [ -z "$VARIANTS" ] || [ "$VARIANTS" = "all" ]; then VARIANTS="cli,cli-cpu,cli-gpu"; fi
+          for v in ${VARIANTS//,/ }; do
+            case "$v" in cli|cli-cpu|cli-gpu) ;; *) echo "::error::Unknown variant: $v"; exit 1 ;; esac
+          done
+          matrix="{\"variant\":$(echo "$VARIANTS" | jq -Rc 'split(",") | map(select(length > 0))')}"
+          for platform in linux windows; do
+            if [[ ",$PLATFORMS," == *",$platform,"* ]]; then
+              echo "$platform=$matrix" >> "$GITHUB_OUTPUT"
+            else
+              echo "$platform=" >> "$GITHUB_OUTPUT"
+            fi
+          done
+
+  linux:
+    needs: plan
+    if: needs.plan.outputs.linux != ''
+    name: linux-${{ matrix.variant }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: ${{ matrix.variant == 'cli-gpu' && 350 || 150 }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.linux) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      # the gpu build (environment, build, archive) needs tens of GB; remove what the runner has but we do not use
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          docker system prune -af >/dev/null || true
+          df -h /
+
+      - name: Build
+        run: tools/docker_build_linux.sh ${{ matrix.variant }}
+
+      - name: Split an archive above 2 GiB
+        run: |
+          pip install requests
+          python3 tools/split_archive.py DiplomaChecker-linux-${{ matrix.variant }}.tar.gz
+          ls -la DiplomaChecker-linux-${{ matrix.variant }}.tar.gz*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DiplomaChecker-linux-${{ matrix.variant }}
+          path: DiplomaChecker-linux-${{ matrix.variant }}.tar.gz*
+          compression-level: 0   # the archive is compressed already
+
+  windows:
+    needs: plan
+    if: needs.plan.outputs.windows != ''
+    name: windows-${{ matrix.variant }}
+    runs-on: windows-2022   # VS 2022: CUDA 12.8 does not support the MSVC of VS 2026 (windows-latest)
+    timeout-minutes: ${{ matrix.variant == 'cli-gpu' && 350 || 150 }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.windows) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+
+      # the same toolkit as torch (cu128); its cudart/cublas are copied into the build by build_windows.ps1
+      - uses: Jimver/cuda-toolkit@v0.2.24
+        if: matrix.variant == 'cli-gpu'
+        with:
+          cuda: "12.8.1"
+          method: network
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "thrust", "visual_studio_integration"]'
+
+      # cl.exe on PATH for nvcc and the Ninja generator (no dependence on the CUDA integration of Visual Studio)
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.variant == 'cli-gpu'
+
+      - name: Build
+        shell: pwsh
+        run: |
+          if ("${{ matrix.variant }}" -eq "cli-gpu") {
+            $env:CMAKE_GENERATOR = "Ninja"
+            nvcc --version
+          }
+          .\build_windows.ps1 -Variant ${{ matrix.variant }}
+
+      - name: Split an archive above 2 GiB
+        shell: pwsh
+        run: |
+          $variant = "${{ matrix.variant }}"
+          $envName = if ($variant -eq "cli") { "base" } else { $variant.Substring(4) }
+          & ".\.venv-build-$envName\Scripts\python.exe" tools/split_archive.py "DiplomaChecker-windows-$variant.zip"
+          if ($LASTEXITCODE -ne 0) { throw "splitting failed" }
+          Get-ChildItem "DiplomaChecker-windows-$variant.zip*"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DiplomaChecker-windows-${{ matrix.variant }}
+          path: DiplomaChecker-windows-${{ matrix.variant }}.zip*
+          compression-level: 0
