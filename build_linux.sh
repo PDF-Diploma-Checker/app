@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Usage: ./build_linux.sh [base|cpu|gpu|cli|all]
+# Usage: ./build_linux.sh [base|cpu|gpu|cli|cli-cpu|cli-gpu|all]
 #   base - no AI libraries (rule-based analysis only)
-#   cli  - the terminal version (DiplomaChecker-cli.spec): the libraries of base, without Qt
+#   cli, cli-cpu, cli-gpu - the terminal version (DiplomaChecker-cli.spec, without Qt) with the libraries of
+#          base, cpu or gpu; built in the same environment as that variant (cli-gpu needs nvcc too)
 #   cpu  - base + torch (CPU wheels), llama-cpp-python, sentence-transformers
 #   gpu  - same as cpu, but torch with CUDA and llama-cpp-python built with CUDA
 #          (needs the CUDA Toolkit: `nvcc` must be on PATH; the archive is several GB)
@@ -19,8 +20,8 @@ cd "$(dirname "$0")"
 
 VARIANT="${1:-base}"
 case "$VARIANT" in
-  base|cpu|gpu|cli|all) ;;
-  *) echo "Usage: ./build_linux.sh [base|cpu|gpu|cli|all]"; exit 1 ;;
+  base|cpu|gpu|cli|cli-cpu|cli-gpu|all) ;;
+  *) echo "Usage: ./build_linux.sh [base|cpu|gpu|cli|cli-cpu|cli-gpu|all]"; exit 1 ;;
 esac
 
 HAVE_UV=0
@@ -33,14 +34,14 @@ if [ "$VARIANT" = "all" ] && [ "$HAVE_UV" = "0" ]; then
 fi
 if [ -n "${PYTHON_BIN:-}" ]; then
   if [ "$VARIANT" = "all" ]; then
-    echo "PYTHON_BIN dziala tylko z jednym wariantem (base, cpu, gpu albo cli), nie z 'all'."
+    echo "PYTHON_BIN dziala tylko z jednym wariantem (base, cpu, gpu, cli, cli-cpu albo cli-gpu), nie z 'all'."
     exit 1
   fi
   if [ ! -x "$PYTHON_BIN" ]; then
     echo "PYTHON_BIN nie wskazuje na wykonywalny plik: $PYTHON_BIN"
     exit 1
   fi
-elif { [ "$VARIANT" = "gpu" ] || [ "$VARIANT" = "all" ]; } && ! command -v nvcc >/dev/null 2>&1; then
+elif { [ "$VARIANT" = "gpu" ] || [ "$VARIANT" = "cli-gpu" ] || [ "$VARIANT" = "all" ]; } && ! command -v nvcc >/dev/null 2>&1; then
   echo "Wariant gpu wymaga CUDA Toolkit (brak 'nvcc' w PATH): llama-cpp-python jest kompilowany z CUDA."
   echo "Zainstaluj toolkit albo zbuduj tylko base/cpu."
   exit 1
@@ -48,17 +49,22 @@ fi
 
 build_one() {
   local variant="$1"
-  # the terminal version has the libraries of base (Qt is left out by its spec) and builds in the same environment
+  # the terminal version has the libraries of base, cpu or gpu (Qt is left out by its spec) and builds in the
+  # environment of that variant: below, "$env_variant" decides the libraries, "$variant" only the names of the results
   local env_variant="$variant" spec="DiplomaChecker.spec" app="DiplomaChecker"
-  if [ "$variant" = "cli" ]; then
-    env_variant="base" spec="DiplomaChecker-cli.spec" app="DiplomaChecker-cli"
-  fi
+  case "$variant" in
+    cli) env_variant="base" ;;
+    cli-*) env_variant="${variant#cli-}" ;;
+  esac
+  case "$variant" in
+    cli*) spec="DiplomaChecker-cli.spec" app="DiplomaChecker-cli" ;;
+  esac
   local extra=()
   local build_env=()
   # GGML_NATIVE=OFF + a fixed instruction set: by default llama.cpp is compiled for the CPU of the build machine
   # (AVX-512 on many of them), and loading a model then dies on a user's CPU without it (illegal instruction).
   local cpu_flags="-DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON"
-  case "$variant" in
+  case "$env_variant" in
     cpu) extra=(--extra cpu); build_env=(CMAKE_ARGS="$cpu_flags") ;;
     gpu) extra=(--extra gpu); build_env=(CMAKE_ARGS="-DGGML_CUDA=on $cpu_flags") ;;
   esac
@@ -70,7 +76,7 @@ build_one() {
   if [ -n "${PYTHON_BIN:-}" ]; then
     py="$PYTHON_BIN"
     echo "Uzywam gotowego srodowiska: $py (bez uv sync, nic nie jest kompilowane)"
-    echo "Musi odpowiadac wariantowi '$variant'; sprawdzenie dla gpu ponizej."
+    echo "Musi odpowiadac wariantowi '$env_variant'; sprawdzenie dla gpu ponizej."
     if command -v uv >/dev/null 2>&1; then
       uv pip install --python "$py" pyinstaller
     else
@@ -82,7 +88,7 @@ build_one() {
     export UV_PROJECT_ENVIRONMENT="$venv"
     # llama-cpp-python is compiled from source and uv's wheel cache does not know about CMAKE_ARGS:
     # drop a cached build, otherwise a CUDA-less wheel could be reused for gpu (or the other way round).
-    if [ ! -d "$venv" ] && { [ "$variant" = "cpu" ] || [ "$variant" = "gpu" ]; }; then
+    if [ ! -d "$venv" ] && { [ "$env_variant" = "cpu" ] || [ "$env_variant" = "gpu" ]; }; then
       uv cache clean llama-cpp-python || true
     fi
     # "uv sync" is exact: packages that are not part of this variant (e.g. CUDA torch) are removed.
@@ -95,7 +101,7 @@ build_one() {
     py="python"
   fi
 
-  if [ "$variant" = "gpu" ]; then
+  if [ "$env_variant" = "gpu" ]; then
     "$py" -c "import sys, llama_cpp; sys.exit(0 if llama_cpp.llama_supports_gpu_offload() else 1)" || {
       echo "llama-cpp-python w tym srodowisku jest zbudowany BEZ CUDA."
       echo "Usun .venv-build-gpu, wykonaj 'uv cache clean llama-cpp-python' i uruchom ponownie."
@@ -103,7 +109,7 @@ build_one() {
     }
   fi
 
-  if [ "$variant" = "gpu" ] && [ -n "${PYTHON_BIN:-}" ]; then
+  if [ "$env_variant" = "gpu" ] && [ -n "${PYTHON_BIN:-}" ]; then
     "$py" -c "import sys, torch; sys.exit(0 if torch.version.cuda else 1)" || {
       echo "torch w tym srodowisku jest bez CUDA (wariant gpu wymaga wersji z CUDA)."
       exit 1

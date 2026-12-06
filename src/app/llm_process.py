@@ -158,6 +158,13 @@ def _simulate_crash(kind, send):
 def _child_main(conn, cancel_event, payload, pdf_path, language, check_images, gpu_layers, stderr_path, job="analysis",
                 extra=None):
     """Entry point of the AI process."""
+    # Ctrl+C in a terminal (the terminal version) reaches every process of the program: this one stops through
+    # cancel_event, which the main process sets, and must not die in the middle of writing its answer.
+    import signal
+    try:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+    except (ValueError, OSError):
+        pass
     lock = threading.Lock()
 
     def send(message):
