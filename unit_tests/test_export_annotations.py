@@ -102,7 +102,7 @@ class ExtraRectsExportTest(unittest.TestCase):
             ],
         }]
 
-        with self.assertNoLogs("ui.main_window", level="ERROR"):
+        with self.assertNoLogs("common.annotated_pdf", level="ERROR"):
             self.export(errors)
 
         pages = self.highlights()

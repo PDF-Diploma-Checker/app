@@ -105,7 +105,7 @@ def start_language_tools():
     _init_language_tools()
     if _TOOL_PL is None or _TOOL_EN is None:
         from analysis.modules.llm.config import LanguageToolUnavailable, java_problem
-        from ui.i18n import t
+        from common.i18n import t
         raise LanguageToolUnavailable(java_problem() or t("analysis.languagetool_failed", error=_INIT_ERROR))
     return _TOOL_PL, _TOOL_EN
 

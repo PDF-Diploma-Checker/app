@@ -5,7 +5,7 @@ from PySide6.QtPdfWidgets import QPdfView
 import os
 import sys
 
-from common.findings import assign_finding_ids, finding_kind, finding_label
+from common.findings import assign_finding_ids, finding_kind, finding_label, page_index  # noqa: F401  (page_index used through ui.select_text)
 
 from . import styles
 from .i18n import t
@@ -24,16 +24,6 @@ TOOLTIP_LANG = {
         "def_err": "No detailed error description", "def_cat": "Error"
     }
 }
-
-def page_index(data):
-    """Page of a finding or a comment, counted from 0. Findings carry "page" (from 0). Comments carry "strona", the
-    page number counted from 1 (newer ones also "page"); it used to be read as an index, so a comment was drawn
-    and exported on the page after the one it was made on."""
-    if "page" in data:
-        return int(data["page"])
-    strona = int(data.get("strona", 1))
-    return strona - 1 if "tekst_komentarza" in data else strona
-
 
 _VISIBLE_MARGIN = 200      # pixels around the view where markers are already placed (no pop-in while scrolling)
 

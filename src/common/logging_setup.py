@@ -63,9 +63,10 @@ def _log_unhandled_thread_exception(args):
     )
 
 
-def configure_logging(level=logging.INFO):
+def configure_logging(level=logging.INFO, console=True):
     """Attach handlers to the root logger and install the global exception
-    hooks. Safe to call more than once; returns the log file path."""
+    hooks. Safe to call more than once; returns the log file path.
+    console=False: the log goes only to the file (the terminal version keeps the terminal for its own output)."""
 
     global _configured
 
@@ -93,7 +94,7 @@ def configure_logging(level=logging.INFO):
 
     # A frozen --windowed/--noconsole build has no console, and
     # sys.stderr can be None there - only log to it when it actually exists.
-    if sys.stderr is not None:
+    if console and sys.stderr is not None:
         console_handler = logging.StreamHandler(sys.stderr)
         console_handler.setFormatter(formatter)
         root_logger.addHandler(console_handler)

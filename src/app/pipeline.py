@@ -13,7 +13,7 @@ from common.cancellation import check_cancelled
 from common.models import FinalReport, ModuleResult
 from common.timing import log_time
 from common.version import APP_VERSION
-from ui.i18n import t
+from common.i18n import t
 
 logger = logging.getLogger(__name__)
 

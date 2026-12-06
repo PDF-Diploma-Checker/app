@@ -6,7 +6,7 @@ import traceback
 from common import run_control
 from common.cancellation import check_cancelled
 from common.timing import StageTimer
-from ui.i18n import t
+from common.i18n import t
 
 logger = logging.getLogger(__name__)
 
