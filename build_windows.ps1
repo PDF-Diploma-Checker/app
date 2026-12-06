@@ -1,12 +1,14 @@
-# Usage: .\build_windows.ps1 [base|cpu|gpu|all]
+# Usage: .\build_windows.ps1 [base|cpu|gpu|cli|cli-cpu|cli-gpu|all]
 #   base - no AI libraries (rule-based analysis only)
 #   cpu  - base + torch (CPU wheels), llama-cpp-python, sentence-transformers
 #   gpu  - same as cpu, but torch with CUDA and llama-cpp-python built with CUDA
 #          (needs the CUDA Toolkit: `nvcc` must be on PATH, plus Visual Studio Build Tools; the zip is several GB)
+#   cli, cli-cpu, cli-gpu - the terminal version (DiplomaChecker-cli.spec, without Qt) with the libraries of
+#          base, cpu or gpu; built in the same environment as that variant (cli-gpu needs what gpu needs)
 #   all  - base, cpu and gpu, one after another
 # Every variant gets its own environment (.venv-build-<variant>) and its own output folder
 # (dist\<variant>), so the variants never mix and your development venv is left alone.
-param([ValidateSet("base", "cpu", "gpu", "all")][string]$Variant = "base")
+param([ValidateSet("base", "cpu", "gpu", "cli", "cli-cpu", "cli-gpu", "all")][string]$Variant = "base")
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -20,7 +22,7 @@ $haveUv = [bool](Get-Command uv -ErrorAction SilentlyContinue) -and (Test-Path u
 if ($Variant -eq "all" -and -not $haveUv) {
     throw "'all' wymaga uv i uv.lock (osobne srodowisko dla kazdego wariantu). Zbuduj warianty osobno."
 }
-if (($Variant -eq "gpu" -or $Variant -eq "all") -and -not (Get-Command nvcc -ErrorAction SilentlyContinue)) {
+if (($Variant -eq "gpu" -or $Variant -eq "cli-gpu" -or $Variant -eq "all") -and -not (Get-Command nvcc -ErrorAction SilentlyContinue)) {
     throw "Wariant gpu wymaga CUDA Toolkit (brak 'nvcc' w PATH): llama-cpp-python jest kompilowany z CUDA. Zainstaluj toolkit albo zbuduj tylko base/cpu."
 }
 
@@ -49,14 +51,23 @@ function Build-Variant($name) {
     Write-Host ""
     Write-Host "=== Wariant: $name ==="
 
+    # The terminal version has the libraries of base, cpu or gpu (Qt is left out by its spec) and builds in the
+    # environment of that variant: below, $envName decides the libraries, $name only the names of the results.
+    $envName = $name
+    $spec = "DiplomaChecker.spec"
+    $app = "DiplomaChecker"
+    if ($name -eq "cli") { $envName = "base" }
+    elseif ($name -like "cli-*") { $envName = $name.Substring(4) }
+    if ($name -like "cli*") { $spec = "DiplomaChecker-cli.spec"; $app = "DiplomaChecker-cli" }
+
     if ($haveUv) {
-        $venv = ".venv-build-$name"
+        $venv = ".venv-build-$envName"
         # an activated dev venv must not leak into the build
         Remove-Item Env:VIRTUAL_ENV -ErrorAction SilentlyContinue
         $env:UV_PROJECT_ENVIRONMENT = $venv
         # llama-cpp-python is compiled from source and uv's wheel cache does not know about CMAKE_ARGS:
         # drop a cached build, otherwise a CUDA-less wheel could be reused for gpu (or the other way round).
-        if (-not (Test-Path $venv) -and ($name -eq "cpu" -or $name -eq "gpu")) {
+        if (-not (Test-Path $venv) -and ($envName -eq "cpu" -or $envName -eq "gpu")) {
             & uv cache clean llama-cpp-python
         }
         # "uv sync" is exact: packages that are not part of this variant (e.g. CUDA torch) are removed.
@@ -65,11 +76,11 @@ function Build-Variant($name) {
         # (AVX-512 on many of them), and the model then crashes on a user's CPU without it (0xc000001d, illegal
         # instruction). AVX2/FMA/F16C runs on practically every x86-64 CPU since ~2015.
         $cpuFlags = "-DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON"
-        if ($name -eq "cpu") { $syncArgs += @("--extra", "cpu"); $env:CMAKE_ARGS = $cpuFlags }
+        if ($envName -eq "cpu") { $syncArgs += @("--extra", "cpu"); $env:CMAKE_ARGS = $cpuFlags }
         # GGML_CUDA_NO_VMM: without it ggml-cuda.dll links nvcuda.dll (the NVIDIA driver) directly, so llama_cpp cannot
         # even be imported on a computer without an NVIDIA driver - a build machine without a GPU (GitHub Actions)
         # or a user who installed the gpu variant on another card. With it the driver is loaded at run time by cudart.
-        if ($name -eq "gpu") { $syncArgs += @("--extra", "gpu"); $env:CMAKE_ARGS = "-DGGML_CUDA=on -DGGML_CUDA_NO_VMM=ON -DGGML_NATIVE=OFF -DCMAKE_CUDA_ARCHITECTURES=$(Get-CudaArchitectures)" }
+        if ($envName -eq "gpu") { $syncArgs += @("--extra", "gpu"); $env:CMAKE_ARGS = "-DGGML_CUDA=on -DGGML_CUDA_NO_VMM=ON -DGGML_NATIVE=OFF -DCMAKE_CUDA_ARCHITECTURES=$(Get-CudaArchitectures)" }
         try {
             Run "uv" $syncArgs
         } finally {
@@ -83,7 +94,7 @@ function Build-Variant($name) {
         $python = "python"
     }
 
-    if ($name -eq "gpu") {
+    if ($envName -eq "gpu") {
         & $python -c "import sys, llama_cpp; sys.exit(0 if llama_cpp.llama_supports_gpu_offload() else 1)"
         # without an NVIDIA card (GitHub Actions) there is no device to offload to; check_cuda_archs below still
         # fails when ggml-cuda.dll is missing
@@ -101,11 +112,14 @@ function Build-Variant($name) {
     }
 
     Run $python @("tools/check_imports.py")
-    Run $python @("-m", "PyInstaller", "--noconfirm", "--distpath", "dist\$name", "--workpath", "build\$name", "DiplomaChecker.spec")
+    Run $python @("-m", "PyInstaller", "--noconfirm", "--distpath", "dist\$name", "--workpath", "build\$name", $spec)
 
     if (Test-Path smoke_test.log) { Remove-Item smoke_test.log }
     $env:QT_QPA_PLATFORM = "offscreen"
-    $p = Start-Process ".\dist\$name\DiplomaChecker\DiplomaChecker.exe" -ArgumentList "--smoke-test" -Wait -PassThru
+    # the terminal version is a console program: it runs in this console, not in a new window
+    $console = @{}
+    if ($app -eq "DiplomaChecker-cli") { $console = @{ NoNewWindow = $true } }
+    $p = Start-Process ".\dist\$name\$app\$app.exe" -ArgumentList "--smoke-test" -Wait -PassThru @console
     Remove-Item Env:QT_QPA_PLATFORM
     if (Test-Path smoke_test.log) { Get-Content smoke_test.log }
     if ($p.ExitCode -ne 0) { throw "Smoke test nie przeszedl (kod $($p.ExitCode))" }
@@ -114,9 +128,9 @@ function Build-Variant($name) {
     if (Test-Path $zip) { Remove-Item $zip }
     # Compress-Archive in Windows PowerShell 5.1 fails above 2 GB; the tar that ships with Windows 10+ does not.
     if (Get-Command tar -ErrorAction SilentlyContinue) {
-        Run "tar" @("-a", "-c", "-f", $zip, "-C", "dist\$name", "DiplomaChecker")
+        Run "tar" @("-a", "-c", "-f", $zip, "-C", "dist\$name", $app)
     } else {
-        Compress-Archive -Path "dist\$name\DiplomaChecker" -DestinationPath $zip
+        Compress-Archive -Path "dist\$name\$app" -DestinationPath $zip
     }
     $zipMb = [math]::Round((Get-Item $zip).Length / 1MB)
     Write-Host "Gotowe: $zip ($zipMb MB)"
