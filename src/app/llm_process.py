@@ -315,7 +315,7 @@ def _layers_text(layers):
 def diagnose_crash(exit_code, tail, gpu_layers, configured_layers=None):
     """(kind, hint) from the exit code and the last lines llama.cpp printed. kind: oom, cuda, ram, assert, unknown.
     `gpu_layers`: what the crashed run used; `configured_layers`: the value in the settings, named in the hint."""
-    from ui.i18n import t
+    from common.i18n import t
 
     text = (tail or "").lower()
     on_gpu = bool(gpu_layers)
@@ -371,7 +371,7 @@ def layers_warning(gpu_layers):
     too_many = recommended >= 0 and (gpu_layers < 0 or gpu_layers > recommended)
     if not too_many:
         return None
-    from ui.i18n import t
+    from common.i18n import t
     return t("llm_error.layers_warning", layers=_layers_text(gpu_layers), name=gpu["name"],
              vram=f"{gpu['vram_gb']:.1f}", recommended=_layers_text(recommended))
 
@@ -392,7 +392,7 @@ def _fewer_layers(layers):
 def _report(title_key, text, popup=True):
     """A problem the user must see now (the progress window shows it), and the log keeps."""
     try:
-        from ui.i18n import t
+        from common.i18n import t
         title = t(title_key)
     except Exception:
         title = title_key
@@ -499,7 +499,7 @@ def _run_once(payload, pdf_path, language, check_images, gpu_layers, cancel_toke
 
 
 def _failure(stage, error, hint, crashed):
-    from ui.i18n import t
+    from common.i18n import t
     failure = {"stage": stage, "error": error, "hint": hint, "crashed": crashed,
                "log": str(stderr_log_path())}
     return {"analysis_error": failure}, None, t("llm_error.summary")
@@ -605,7 +605,7 @@ class _Background:
 def _figure_job(job, payload, pdf_path, language, layers, cancel_token, extra=None, quiet=False):
     """One half of the figure checks in its own process. When it crashes it runs once more with the models on the
     processor: slower, but a card short of memory cannot abort them there. Returns the result, or None."""
-    from ui.i18n import t
+    from common.i18n import t
 
     log_name = FIGURES_LOG_NAME if quiet else STDERR_LOG_NAME      # two processes must not write one log
     while True:
@@ -633,7 +633,7 @@ def run_figures_isolated(payload, pdf_path, language, layers, cancel_token=None,
     model for the comparison with the text): the first half may already be done, passed in `reading`, when it ran next
     to the text stages. When a half fails the figures are reported as not checked; the text results are kept."""
     from app.llm_task import STAGES, no_figure_checks
-    from ui.i18n import t
+    from common.i18n import t
 
     if reading is None:
         reading = _figure_job("figures_read", payload, pdf_path, language, layers, cancel_token)
@@ -678,7 +678,7 @@ def run_task_llm_isolated(doc_obj, pdf_path, language="pl", use_llm=True, check_
 
 def _run_task_llm_isolated(payload, pdf_path, language, check_images, cancel_token, background):
     from analysis.modules.llm import config
-    from ui.i18n import t
+    from common.i18n import t
 
     layers = configured = config.N_GPU_LAYERS
     warning = layers_warning(layers)

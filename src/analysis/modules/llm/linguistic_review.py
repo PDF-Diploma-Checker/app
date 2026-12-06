@@ -18,7 +18,7 @@ from analysis.modules.llm.json_answer import chat_json
 from analysis.modules.llm.llama_factory import make_llama
 from analysis.modules.llm.results_log import log_results
 from common import run_control
-from ui.i18n import t
+from common.i18n import t
 
 logger = logging.getLogger(__name__)
 
