@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
 # Runs inside the image of docker/linux-build.Dockerfile with the repository mounted at /src.
 # Usage: build_in_container.sh base|cpu|gpu [release-tag]      -> release files in /src/release_files
+#        build_in_container.sh cli|cli-cpu|cli-gpu             -> the terminal version, /src/DiplomaChecker-linux-<variant>.tar.gz
 set -euo pipefail
-VARIANT="${1:?usage: build_in_container.sh base|cpu|gpu [release-tag]}"
+VARIANT="${1:?usage: build_in_container.sh base|cpu|gpu|cli|cli-cpu|cli-gpu [release-tag]}"
 TAG="${2:-}"
 cd /src
+# the terminal version builds in the environment of base, cpu or gpu (see build_linux.sh)
+ENV_VARIANT="$VARIANT" APP="DiplomaChecker"
+case "$VARIANT" in
+  cli) ENV_VARIANT="base" APP="DiplomaChecker-cli" ;;
+  cli-*) ENV_VARIANT="${VARIANT#cli-}" APP="DiplomaChecker-cli" ;;
+esac
 
 SCRIPT=./build_linux.sh
-if [ "$VARIANT" = "gpu" ]; then
+if [ "$ENV_VARIANT" = "gpu" ]; then
   # build_linux.sh refuses a gpu build whose llama.cpp "cannot offload to a GPU", but a build machine has no GPU and
   # the answer is then always "no". Use a copy that skips that one check when there is no nvidia-smi; the check of
   # the CUDA architectures below (and the smoke test) still fail a build without working CUDA code.
@@ -27,14 +34,20 @@ fi
 
 "$SCRIPT" "$VARIANT"
 
-PY=".venv-build-$VARIANT/bin/python"
-if [ "$VARIANT" = "gpu" ]; then
+PY=".venv-build-$ENV_VARIANT/bin/python"
+if [ "$ENV_VARIANT" = "gpu" ]; then
   LIB="$("$PY" -c 'import llama_cpp, os; print(os.path.join(os.path.dirname(llama_cpp.__file__), "lib"))')"
   "$PY" tools/check_cuda_archs.py "$LIB/libggml-cuda.so"
 fi
 
 if find "dist/$VARIANT" -name 'libcuda.so*' | grep -q .; then
   echo "The build contains libcuda.so (the stub): it would hide the driver on the user's computer."; exit 1
+fi
+
+if [ "$APP" = "DiplomaChecker-cli" ]; then
+  # the terminal version is not part of the releases yet: its archive from build_linux.sh is the result
+  echo "Built: DiplomaChecker-linux-$VARIANT.tar.gz"
+  exit 0
 fi
 
 rm -f "DiplomaChecker-linux-$VARIANT.tar.gz"      # prepare_release_assets packs the build itself
