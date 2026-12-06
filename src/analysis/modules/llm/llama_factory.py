@@ -18,7 +18,7 @@ from llama_cpp import Llama, LogitsProcessorList
 
 from analysis.modules.llm import config
 from common import eta, gpu_check, run_control
-from ui.i18n import t
+from common.i18n import t
 
 logger = logging.getLogger(__name__)
 

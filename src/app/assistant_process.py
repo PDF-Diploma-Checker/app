@@ -85,7 +85,7 @@ class _Assistant:
             from analysis.modules.llm import config
             from analysis.modules.llm.llama_factory import make_llama
             from common import gpu_check
-            from ui.i18n import t
+            from common.i18n import t
             gpus = gpu_check.nvidia_gpus()
             self.n_ctx = context_size(gpus[0]["vram_gb"] if gpus else 0)
             self.send(("status", t("assistant.loading_model")))
@@ -104,7 +104,7 @@ class _Assistant:
         from analysis.modules.llm.assistant.chunks import build_chunks
         from analysis.modules.llm.assistant.retrieval import ThesisIndex, index_key
         from common.path import DATA_DIR
-        from ui.i18n import t
+        from common.i18n import t
 
         self.summaries = list(summaries or [])
         folder = DATA_DIR / "assistant" / index_key(pdf_path, config.EMBEDDING_MODEL)
@@ -155,7 +155,7 @@ class _Assistant:
 
     def ask(self, qid, question, history, language):
         from analysis.modules.llm.assistant import answer as A
-        from ui.i18n import t
+        from common.i18n import t
 
         question = A.clean_question(question)
         if self.index is None:

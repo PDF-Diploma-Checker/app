@@ -2,7 +2,6 @@ import logging
 import os
 import threading
 
-import fitz
 from PySide6.QtCore import QEvent, QMargins, QObject, QPointF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QPalette, QPixmap, QShortcut
 from PySide6.QtPdf import QPdfDocument
@@ -15,7 +14,7 @@ from PySide6.QtWidgets import (
 
 from common.path import resource_path
 
-from common.findings import finding_kind
+from common.annotated_pdf import write_annotated_pdf
 
 from . import icons, motion, report_panel, report_pdf, styles
 from .i18n import current_locale, language_signals, set_locale, t
@@ -27,7 +26,7 @@ from .message_box import MessageBox
 from .pdf_find import PdfFindBar
 from .report_bug import send_report
 from .saving_files import SavingFiles
-from .select_text import SelectablePdfView, page_index
+from .select_text import SelectablePdfView
 from .start_page import StartPage
 
 logger = logging.getLogger(__name__)
@@ -872,87 +871,8 @@ class PDFReader(QMainWindow):
             return
 
         try:
-            doc = fitz.open(self.current_pdf_path)
-
-            errors_do_zapisu = self.manager.get_errors(self.current_pdf_path)
-
-            for err in errors_do_zapisu:
-                if finding_kind(err) != "page":
-                    continue
-                try:
-                    page_num = int(err.get("page", err.get("strona", 1)))
-                    if 0 <= page_num < len(doc):
-                        page = doc[page_num]
-                        coords = err.get("coords", err.get("wspolrzedne", {}))
-
-                        x = float(coords.get("x", 0))
-                        y = float(coords.get("y", 0))
-                        w = float(coords.get("w", 0))
-                        h = float(coords.get("h", 0))
-
-                        kat = str(err.get("category", err.get("kategoria", t("main.annot_default_category"))))
-                        msg = str(err.get("comment", err.get("komentarz", "")))
-                        txt = str(err.get("found_text", err.get("znaleziony_tekst", "")))
-                        opis = f"[{kat}]\n{msg}\n\n{t('main.annot_text', text=txt)}"
-
-                        if w > 0 and h > 0:
-                            rect = fitz.Rect(x, y, x + w, y + h)
-                            hl = page.add_highlight_annot(rect)
-                            hl.set_colors(stroke=(0.95, 0.35, 0.35))
-                            hl.set_opacity(0.55)
-                            hl.set_info({"title": t("main.annot_verification"), "content": opis})
-                            hl.update()
-                        else:
-                            point = fitz.Point(x, y - 15)
-                            annot = page.add_text_annot(point, opis, icon="Comment")
-                            annot.set_colors(stroke=(0.85, 0.15, 0.15))
-                            annot.set_info({"title": t("main.annot_verification")})
-                            annot.update()
-
-                        for extra in err.get("extra_rects", []):
-                            ep = int(extra.get("page", page_num))
-                            c = extra.get("coords", {})
-                            if 0 <= ep < len(doc) and c.get("w", 0) > 0:
-                                r = fitz.Rect(c["x"], c["y"], c["x"] + c["w"], c["y"] + c["h"])
-                                extra_page = doc[ep]    # an annotation only weakly references its page
-                                h2 = extra_page.add_highlight_annot(r)
-                                h2.set_colors(stroke=(0.95, 0.35, 0.35))
-                                h2.set_opacity(0.55)
-                                h2.update()
-                except Exception:
-                    logger.exception("Error exporting an automatic error annotation")
-
-            saved_comments = self.manager.get_comments(self.current_pdf_path)
-            for notatka in saved_comments:
-                try:
-                    page_idx = page_index(notatka)
-                    if 0 <= page_idx < len(doc):
-                        page = doc[page_idx]
-                        coords = notatka.get("wspolrzedne", {})
-                        x = float(coords.get("x", 0))
-                        y = float(coords.get("y", 0))
-                        w = float(coords.get("w", 0))
-                        h = float(coords.get("h", 0))
-                        tresc_komentarza = notatka.get("tekst_komentarza", "")
-
-                        if w > 0 and h > 0:
-                            rect = fitz.Rect(x, y, x + w, y + h)
-                            hl = page.add_highlight_annot(rect)
-                            hl.set_colors(stroke=(0.85, 0.92, 1.0))
-                            hl.set_opacity(0.5)
-                            hl.set_info({"title": t("main.annot_my_comment"), "content": tresc_komentarza})
-                            hl.update()
-                        else:
-                            point = fitz.Point(x, y - 15)
-                            annot = page.add_text_annot(point, tresc_komentarza, icon="Note")
-                            annot.set_colors(stroke=(0.2, 0.6, 1.0))
-                            annot.set_info({"title": t("main.annot_my_comment")})
-                            annot.update()
-                except Exception:
-                    logger.exception("Error exporting a user comment annotation")
-
-            doc.save(save_path)
-            doc.close()
+            write_annotated_pdf(self.current_pdf_path, self.manager.get_errors(self.current_pdf_path), save_path,
+                                comments=self.manager.get_comments(self.current_pdf_path))
             MessageBox.information(self, t("common.success"), t("main.export_saved", path=save_path))
 
         except Exception as e:

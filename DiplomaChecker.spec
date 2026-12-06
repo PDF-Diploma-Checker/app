@@ -39,7 +39,8 @@ for pkg in ("llama_cpp", "sentence_transformers"):
 hiddenimports += collect_submodules("analysis")
 hiddenimports += collect_submodules("ui")
 hiddenimports += collect_submodules("common")
-hiddenimports += collect_submodules("app", filter=lambda n: n != "app.launcher")
+# not the terminal version (DiplomaChecker-cli.spec): it needs libraries this build does not have
+hiddenimports += collect_submodules("app", filter=lambda n: n not in ("app.launcher", "app.cli", "app.cli_launcher"))
 # only what the app reads at run time: test data and saved results (with the text of real theses) stay out of the build
 datas += collect_data_files("analysis", excludes=[
     "**/wyniki/**", "**/evaluation/**", "**/redaction_debug/**", "**/example_img/**", "**/support_scripts/**",

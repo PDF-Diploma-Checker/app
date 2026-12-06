@@ -35,6 +35,7 @@ DiplomaChecker
 .venv-build-cpu
 DiplomaChecker-linux-cpu.tar.gz
 DiplomaChecker-linux-gpu.tar.gz
+DiplomaChecker-linux-cli.tar.gz
 DiplomaChecker-linux-base
 DiplomaChecker-linux-cpu
 /release_files/

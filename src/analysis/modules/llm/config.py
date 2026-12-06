@@ -361,14 +361,14 @@ class LanguageToolUnavailable(RuntimeError):
 
 def java_howto():
     """Steps for this system that put a new enough Java where the app looks for it (the first `java` on PATH)."""
-    from ui.i18n import t
+    from common.i18n import t
     system = "windows" if platform.system() == "Windows" else "linux"
     return t(f"analysis.java_howto_{system}", min=JAVA_MIN_VERSION)
 
 
 def java_problem():
     """None when the Java on PATH can run LanguageTool, otherwise a message telling the user how to fix it."""
-    from ui.i18n import t
+    from common.i18n import t
     version = java_version()
     if version is None:
         return t("analysis.java_missing", min=JAVA_MIN_VERSION, howto=java_howto())
@@ -460,7 +460,7 @@ def download_ai_models_with_progress(progress_callback=None):
     os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     from huggingface_hub import hf_hub_download, snapshot_download
-    from ui.i18n import t
+    from common.i18n import t
 
     def report(value, text):
         if progress_callback:

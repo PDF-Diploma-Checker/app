@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Usage: ./build_linux.sh [base|cpu|gpu|all]
+# Usage: ./build_linux.sh [base|cpu|gpu|cli|all]
 #   base - no AI libraries (rule-based analysis only)
+#   cli  - the terminal version (DiplomaChecker-cli.spec): the libraries of base, without Qt
 #   cpu  - base + torch (CPU wheels), llama-cpp-python, sentence-transformers
 #   gpu  - same as cpu, but torch with CUDA and llama-cpp-python built with CUDA
 #          (needs the CUDA Toolkit: `nvcc` must be on PATH; the archive is several GB)
@@ -18,8 +19,8 @@ cd "$(dirname "$0")"
 
 VARIANT="${1:-base}"
 case "$VARIANT" in
-  base|cpu|gpu|all) ;;
-  *) echo "Usage: ./build_linux.sh [base|cpu|gpu|all]"; exit 1 ;;
+  base|cpu|gpu|cli|all) ;;
+  *) echo "Usage: ./build_linux.sh [base|cpu|gpu|cli|all]"; exit 1 ;;
 esac
 
 HAVE_UV=0
@@ -32,7 +33,7 @@ if [ "$VARIANT" = "all" ] && [ "$HAVE_UV" = "0" ]; then
 fi
 if [ -n "${PYTHON_BIN:-}" ]; then
   if [ "$VARIANT" = "all" ]; then
-    echo "PYTHON_BIN dziala tylko z jednym wariantem (base, cpu albo gpu), nie z 'all'."
+    echo "PYTHON_BIN dziala tylko z jednym wariantem (base, cpu, gpu albo cli), nie z 'all'."
     exit 1
   fi
   if [ ! -x "$PYTHON_BIN" ]; then
@@ -47,6 +48,11 @@ fi
 
 build_one() {
   local variant="$1"
+  # the terminal version has the libraries of base (Qt is left out by its spec) and builds in the same environment
+  local env_variant="$variant" spec="DiplomaChecker.spec" app="DiplomaChecker"
+  if [ "$variant" = "cli" ]; then
+    env_variant="base" spec="DiplomaChecker-cli.spec" app="DiplomaChecker-cli"
+  fi
   local extra=()
   local build_env=()
   # GGML_NATIVE=OFF + a fixed instruction set: by default llama.cpp is compiled for the CPU of the build machine
@@ -71,7 +77,7 @@ build_one() {
       "$py" -m pip install pyinstaller
     fi
   elif [ "$HAVE_UV" = "1" ]; then
-    local venv=".venv-build-$variant"
+    local venv=".venv-build-$env_variant"
     unset VIRTUAL_ENV            # an activated dev venv must not leak into the build
     export UV_PROJECT_ENVIRONMENT="$venv"
     # llama-cpp-python is compiled from source and uv's wheel cache does not know about CMAKE_ARGS:
@@ -105,16 +111,16 @@ build_one() {
   fi
 
   "$py" tools/check_imports.py
-  "$py" -m PyInstaller --noconfirm --distpath "dist/$variant" --workpath "build/$variant" DiplomaChecker.spec
+  "$py" -m PyInstaller --noconfirm --distpath "dist/$variant" --workpath "build/$variant" "$spec"
 
   rm -f smoke_test.log
-  QT_QPA_PLATFORM=offscreen "./dist/$variant/DiplomaChecker/DiplomaChecker" --smoke-test || { cat smoke_test.log 2>/dev/null || true; exit 1; }
+  QT_QPA_PLATFORM=offscreen "./dist/$variant/$app/$app" --smoke-test || { cat smoke_test.log 2>/dev/null || true; exit 1; }
   cat smoke_test.log 2>/dev/null || true
   echo
 
   local archive="DiplomaChecker-linux-$variant.tar.gz"
-  tar -czf "$archive" -C "dist/$variant" DiplomaChecker
-  echo "Gotowe: $archive ($(du -h "$archive" | cut -f1), folder: $(du -sh "dist/$variant/DiplomaChecker" | cut -f1))"
+  tar -czf "$archive" -C "dist/$variant" "$app"
+  echo "Gotowe: $archive ($(du -h "$archive" | cut -f1), folder: $(du -sh "dist/$variant/$app" | cut -f1))"
 }
 
 if [ "$VARIANT" = "all" ]; then

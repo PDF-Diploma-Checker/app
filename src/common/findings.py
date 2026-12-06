@@ -3,6 +3,9 @@
 Categories also identify older saved findings, before explicit scope was stored.
 """
 import json
+import re
+
+from common.i18n import t
 
 MARGINS_WHOLE_SHARE = 0.7       # from this share of the measured pages the whole thesis is marked, not single pages
 
@@ -231,3 +234,47 @@ def page_ranges(pages):
         else:
             ranges.append((page, page))
     return ranges
+
+
+def page_index(data):
+    """Page of a finding or a comment, counted from 0. Findings carry "page" (from 0). Comments carry "strona", the
+    page number counted from 1 (newer ones also "page"); it used to be read as an index, so a comment was drawn
+    and exported on the page after the one it was made on."""
+    if "page" in data:
+        return int(data["page"])
+    strona = int(data.get("strona", 1))
+    return strona - 1 if "tekst_komentarza" in data else strona
+
+
+# Global findings keep the comment in the thesis language; the panel and the terminal version show them in the UI language.
+# Each pattern matches the Polish and the English comment of redaction_validator.py.
+_GLOBAL_TEXTS = [(key, re.compile(pattern, re.DOTALL)) for key, pattern in (
+    ("main.global_font", r"(?:Używana czcionka|The font used) \((?P<font>.*)\) (?:jest niezgodna|does not match)"),
+    ("main.global_font_size",
+     r"(?:Używany rozmiar czcionki|The font size used) \((?P<size>[^)]*)\).*\((?P<required>[^)]*)\)\.?$"),
+    ("main.global_pages_min", r"(?:Dokument ma|The document has) (?P<count>\d+) \w+, (?:mniej|less).*?(?P<limit>\d+)\.?$"),
+    ("main.global_pages_max", r"(?:Dokument ma|The document has) (?P<count>\d+) \w+, (?:więcej|more).*?(?P<limit>\d+)\.?$"),
+    ("main.global_numbering_before_chapter",
+     r"(?:Wykryto numerację na stronie|Numbering detected on page) ?(?P<page>\d+),.*?(?P<first>\d+)\)\.?$"),
+    ("main.global_no_numbering", r"(?:Wykryto brak numeracji na stronie|Missing page numbering detected on page) (?P<page>\d+)"),
+    ("main.global_wrong_number",
+     r"(?:Błędny numer strony\. Wykryto|Invalid page number\. Detected): (?P<found>.*?), (?:oczekiwano|expected): "
+     r"(?P<expected>[^.\s]+)\.(?:.*: (?P<pages>[^:]*?)\.)?$"),
+    ("main.global_numbering_start",
+     r"(?:Numeracja stron zaczyna się|The page numbering starts).*?: (?P<found>.*?), (?:oczekiwano|expected): (?P<expected>.*?)\.?$"),
+    ("main.global_numbering_invalid", r"(?:Z racji niepoprawnej numeracji|Due to incorrect page numbering)"),
+)]
+
+
+def global_finding_text(item):
+    """The text of a global finding in the UI language; an unknown comment is shown as it was saved."""
+    comment = str(item.get("comment", item.get("komentarz", "")) or "").strip()
+    for key, pattern in _GLOBAL_TEXTS:
+        match = pattern.match(comment)
+        if match:
+            values = match.groupdict()
+            text = t(key, **{name: value for name, value in values.items() if value is not None})
+            if values.get("pages"):
+                text += " " + t("main.global_wrong_number_more", pages=values["pages"])
+            return text
+    return finding_text(item)
