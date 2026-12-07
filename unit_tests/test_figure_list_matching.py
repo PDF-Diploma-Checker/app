@@ -67,6 +67,36 @@ class CaptionMatchingTest(unittest.TestCase):
         self.assertEqual(self.check_list('tot', pages, [entry('Dane', 8)]), [])
 
 
+class ShortListTitleTest(unittest.TestCase):
+    """A short caption of LaTeX: the list holds a title which the caption does not."""
+
+    def errors(self, kind, label, metadata, number='A.1', page=4):
+        pages = [_page(4, label + ' A.1. Widok trybu z listą zapisanych plików.')]
+        validator, errors = _validator(pages, **{kind: [entry('Wybór pliku', page, number)]})
+        validator.document_data.metadata = metadata
+        getattr(RedactionValidator, 'check_' + kind)(validator)
+        return errors
+
+    def test_the_same_number_on_the_same_page_is_enough_for_tex(self):
+        for metadata in ({'creator': 'LaTeX with hyperref', 'producer': 'LuaTeX-1.25'},
+                         {'creator': 'TeX', 'producer': 'pdfTeX-1.40'},
+                         {'creator': '', 'producer': 'xdvipdfmx (20240101)'}):
+            for kind, label in [('tof', 'Rysunek'), ('tot', 'Tabela')]:
+                with self.subTest(kind=kind, metadata=metadata):
+                    self.assertEqual(self.errors(kind, label, metadata), [])
+
+    def test_other_producers_still_compare_the_title(self):
+        for producer in ('Microsoft Word', 'iText 7.2', ''):
+            with self.subTest(producer=producer):
+                self.assertEqual(len(self.errors('tof', 'Rysunek', {'producer': producer})), 1)
+
+    def test_wrong_number_or_page_is_still_reported_for_tex(self):
+        tex = {'producer': 'pdfTeX-1.40'}
+        self.assertEqual(len(self.errors('tof', 'Rysunek', tex, number='A.2')), 1)
+        self.assertEqual(len(self.errors('tof', 'Rysunek', tex, page=5)), 1)
+        self.assertEqual(len(self.errors('tot', 'Rysunek', tex)), 1)
+
+
 class ListExtractionTest(unittest.TestCase):
     def test_wrapped_acronym_is_not_an_entry_and_appendix_numbers_survive(self):
         for cls, heading in [(TableOfFiguresExtractor, 'Spis rysunków'),
