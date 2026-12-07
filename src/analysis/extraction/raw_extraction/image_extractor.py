@@ -133,6 +133,21 @@ def find_image_description(image_bbox, text_blocks, priority_side=None):
 
     return "", priority_side
 
+def _only_bitmap(page, bbox, images):
+    """The raster image which is all that an included PDF holds (a screenshot saved as PDF), or None."""
+    for image in images:
+        if image.image_type != "raster":
+            continue
+        raster = fitz.Rect(image.bbox)
+        if (bbox & raster).get_area() <= 0.95 * max(bbox.get_area(), raster.get_area()):
+            continue
+        inside = bbox + (-1, -1, 1, 1)
+        if page.get_text("text", clip=bbox).strip() or any(inside.contains(d["rect"]) for d in page.get_drawings()):
+            return None
+        return image
+    return None
+
+
 def extract_embedded_pdf_figures(page, page_index, cur_page, priority_side=None, placements=()):
     """Recognize captioned PDF Forms using their transformed invocation bounds.
 
@@ -150,6 +165,11 @@ def extract_embedded_pdf_figures(page, page_index, cur_page, priority_side=None,
         if not description:
             continue
         if any((bbox & previous).get_area() > min(bbox.get_area(), previous.get_area()) * 0.95 for previous in regions):
+            continue
+        bitmap = _only_bitmap(page, bbox, cur_page.images)
+        if bitmap is not None:      # already listed as that raster image
+            bitmap.description = bitmap.description or description
+            regions.append(bbox)
             continue
         try:
             pix = page.get_pixmap(clip=bbox, matrix=VECTOR_RENDER_ZOOM)
