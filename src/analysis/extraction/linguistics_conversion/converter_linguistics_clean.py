@@ -721,6 +721,22 @@ class PDFMapper:
         else:
             return 0
 
+    def _finishes_sentence(self, words) -> bool:
+        """True for the last line of an unfinished paragraph that is made mostly of numbers and brackets, e.g.
+        "(81,25) i model-x-2.5B (79,10)." A formula is indented or centred, or holds operators."""
+        if not self.paragraph_buffer or self.list_buffer or not words:
+            return False
+        previous = self.paragraph_buffer[-1]
+        if not previous.get("words") or self._ends_sentence(previous["content"].rstrip()):
+            return False
+        text = " ".join(w.text for w in words)
+        return (
+            text.endswith(".")
+            and not re.search(r"[=≈≠≤≥<>∈∑∫∏√±×÷→+*]", text)
+            and bool(re.search(r"(?<![\w-])[^\W\d_]+(?![\w-])", text))      # an ordinary word, also "i"
+            and words[0].bbox[0] <= min(w.bbox[0] for w in previous["words"]) + 5
+        )
+
     @staticmethod
     def is_inside_table(block_bbox: list, table_bboxes: list) -> bool:
         """
@@ -2203,6 +2219,8 @@ class PDFMapper:
                 and words_info[0].text[:1].islower()
                 and not any(mf in (words_info[0].font or "").lower() for mf in ("math", "cmmi", "cmr", "cmsy", "cmex", "symbol", "msbm"))
             ):
+                is_math_type = 0
+            if is_math_type == 3 and self._finishes_sentence(words_info):
                 is_math_type = 0
             if not getattr(self, "in_bibliography_section", False) and is_math_type > 0:
                 math_bbox = [
