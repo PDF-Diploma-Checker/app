@@ -33,6 +33,19 @@ def chart_pdf(grid=False, text_only=False):
     return source
 
 
+def screenshot_pdf(label=False):
+    """A bitmap saved as PDF, optionally with text written over it."""
+    pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 600, 320), False)
+    pix.clear_with(120)
+    pix.set_rect(fitz.IRect(40, 40, 300, 200), (30, 60, 200))
+    source = fitz.open()
+    page = source.new_page(width=300, height=160)
+    page.insert_image(page.rect, pixmap=pix)
+    if label:
+        page.insert_text((35, 145), 'A label written over the bitmap', fontsize=9)
+    return source
+
+
 class EmbeddedPdfFiguresTest(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -65,6 +78,19 @@ class EmbeddedPdfFiguresTest(unittest.TestCase):
         self.assertEqual(image.image_type, 'vector')
         self.assertTrue(Path(image.path).is_file())
         self.assertEqual(len(collect_figures(data)), 1)
+
+    def test_bitmap_saved_as_pdf_is_one_raster_figure(self):
+        with screenshot_pdf() as source:
+            data = self.extract(source)
+        images = data.pages[0].images
+        self.assertEqual([image.image_type for image in images], ['raster'])
+        self.assertTrue(images[0].description.startswith('Rysunek 1.'))
+        self.assertEqual(len(collect_figures(data)), 1)
+
+    def test_pdf_with_text_over_a_bitmap_keeps_the_whole_figure(self):
+        with screenshot_pdf(label=True) as source:
+            data = self.extract(source)
+        self.assertIn('vector', [image.image_type for image in data.pages[0].images])
 
     def test_paths_outside_form_clip_do_not_become_a_second_figure(self):
         with chart_pdf() as source:
