@@ -57,6 +57,16 @@ class GlobalFindingsTest(unittest.TestCase):
                 self.assertEqual(len(view.markers), 0)
                 view.close()
 
+    def test_wrong_numbering_start_is_shown_in_the_right_panel(self):
+        error = {
+            "category": "Wrong_page_numbering_start",
+            "comment": "Numeracja stron zaczyna się od złego numeru. Wykryto: 4, oczekiwano: 2.",
+        }
+        panel, _ = build_report_panel({}, lambda: None, [error])
+        labels = [label.text() for label in panel.findChildren(QLabel)]
+        self.assertIn("Global findings", labels)
+        self.assertIn("The page numbering starts from a wrong number. Detected: 4, expected: 2.", labels)
+
     def test_raster_information_has_navigation_without_pdf_markers(self):
         error = {"category": "raster_image", "page": 3,
                  "found_text": "Figure 6.1", "comment": "Raster image detected",

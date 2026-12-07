@@ -9,6 +9,7 @@ from analysis.extraction.raw_extraction.bare_struct import DocumentData
 from analysis.extraction.linguistics_conversion.schema import FinalDocument, word_pieces
 from analysis.extraction.linguistics_conversion.converter_linguistics_clean import PDFMapper, get_acronym_pages
 from common.errors.error_struct import Error, FileError, Module
+from common.findings import NUMBERING_CATEGORIES
 from collections import Counter
 from dataclasses import dataclass
 from typing import List
@@ -34,6 +35,10 @@ def _comparable_toc_title(text):
         r"\1", text.strip(), flags=re.IGNORECASE,
     )
     return _comparable_title(text)
+
+
+def _has_numbering_error(errors):
+    return any(error.category in NUMBERING_CATEGORIES for error in errors)
 
 
 VALID_PAGE_OFFSETS = (0, 1)     # the numbering starts after the title page, or counts it as page 1
@@ -1270,6 +1275,9 @@ class RedactionValidator:
             is_toc = False
             return None, is_toc
 
+        if _has_numbering_error(self.errors):
+            return [], is_toc
+
         offset = _printed_page_offset(self.document_data)
         toc_pages = getattr(self.document_data.toc, "page_nums", [])
         for entry in self.document_data.toc.entries:
@@ -1360,6 +1368,9 @@ class RedactionValidator:
             self.errors.append(error)
             return
 
+        if _has_numbering_error(self.errors):
+            return []
+
         offset = _printed_page_offset(self.document_data)
         list_pages = set(getattr(self.document_data.tot, "page_nums", ()))
         for entry in self.document_data.tot.entries:
@@ -1416,6 +1427,9 @@ class RedactionValidator:
             self.errors.append(error)
             is_toc = False
             return None, is_toc
+
+        if _has_numbering_error(self.errors):
+            return []
 
         offset = _printed_page_offset(self.document_data)
         list_pages = set(getattr(self.document_data.tof, "page_nums", ()))

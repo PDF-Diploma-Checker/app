@@ -137,6 +137,29 @@ class PrintedPageNumbersTest(unittest.TestCase):
         self.assertEqual([e.category for e in errors], ["Wrong_page_numbering_start"])
         self.assertIn("Wykryto: 4, oczekiwano: 2", errors[0].comments)
 
+    def test_numbering_error_suppresses_list_page_mismatches(self):
+        validator, errors = self._shifted_document(
+            3,
+            toc=[_entry("Nieistniejący rozdział", 4)],
+            tof=[_entry("Nieistniejący rysunek", 4)],
+            tot=[_entry("Nieistniejąca tabela", 4)],
+        )
+        RedactionValidator.check_footers(validator)
+        RedactionValidator.check_toc(validator)
+        RedactionValidator.check_tof(validator)
+        RedactionValidator.check_tot(validator)
+
+        self.assertEqual([error.category for error in errors], ["Wrong_page_numbering_start"])
+
+    def test_numbering_error_does_not_hide_a_missing_figure_list(self):
+        image = NS(description="Rysunek 1. Schemat systemu.")
+        validator, errors = self._shifted_document(3)
+        validator.document_data.pages[0].images.append(image)
+        RedactionValidator.check_footers(validator)
+        RedactionValidator.check_tof(validator)
+
+        self.assertEqual([error.category for error in errors], ["Wrong_page_numbering_start", "lack_of_TOF"])
+
     def test_one_page_out_of_line_is_reported_with_the_expected_number(self):
         validator, errors = _validator([_page(n, f"Rozdział {n}", footer=99 if n == 4 else n + 1) for n in range(1, 8)])
         RedactionValidator.check_footers(validator)
