@@ -116,13 +116,15 @@ def extractPDF(file_path: str) -> DocumentData:
         # table_bboxes = extract_tables(page, drawings, cur_page)
         last_block_btmline = None  # Ostatnia linia w bloku - do interlinii
         prev_was_fn = False
+        under_rule = geometry_classifier.blocks_under_footnote_rule(raw_dict["blocks"], drawings, p_height)
 
         # Najpierw wyciągamy wszystkie bloki tekstowe ze strony
         for block in raw_dict["blocks"]:
             # typ 0 to tekst, typ 1 to obraz
             if block["type"] == 0:
                 is_ftr = geometry_classifier.is_footer(block, p_height, page_index + 1)
-                is_fn = geometry_classifier.is_footnote(block, p_height, dominant_font_size, prev_was_fn)
+                is_fn = geometry_classifier.is_footnote(block, p_height, dominant_font_size, prev_was_fn) \
+                    or (not is_ftr and any(block is footnote for footnote in under_rule))
                 prev_was_fn = is_fn
                 text_block, last_block_btmline, current_span_id = parse_text_block(
                     block,
