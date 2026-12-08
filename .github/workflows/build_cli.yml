@@ -3,9 +3,9 @@
 #
 # The result of each variant is an artifact with DiplomaChecker-<linux|windows>-<variant>.tar.gz / .zip; an archive
 # above GitHub's 2 GiB per release file is cut into .001, .002, ... (as the release files of the window version) and
-# comes with a .sha256 of the whole archive. Nothing is uploaded to a release: add the files to one by hand, e.g.
-#   gh release upload v0.9.0 DiplomaChecker-*-cli* -R PDF-Diploma-Checker/diploma-checker-download
-# The download page (diploma-checker-download) finds them by these names.
+# comes with a .sha256 of the whole archive. With "tag" given (a release in diploma-checker-download, or "latest") the
+# files also go into that release (needs the DOWNLOAD_REPO_TOKEN secret), and what is built is the commit the release
+# was built from. The download page finds them by these names.
 #
 # Variants: cli (no AI, fast mode only), cli-cpu (AI on the processor), cli-gpu (AI with CUDA, builds for hours).
 
@@ -23,7 +23,11 @@ on:
         required: false
         default: "all"
       ref:
-        description: "Commit, branch or tag to build (empty = the branch the workflow runs on)"
+        description: "Commit, branch or tag to build (empty = the commit of the release, else the branch the workflow runs on)"
+        required: false
+        default: ""
+      tag:
+        description: "Release to add the files to, e.g. v0.9.0 or latest (empty = artifacts only)"
         required: false
         default: ""
 
@@ -33,7 +37,26 @@ jobs:
     outputs:
       linux: ${{ steps.pick.outputs.linux }}
       windows: ${{ steps.pick.outputs.windows }}
+      tag: ${{ steps.release.outputs.tag }}
+      ref: ${{ steps.release.outputs.ref }}
     steps:
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          REF: ${{ inputs.ref }}
+          DOWNLOAD_REPO: PDF-Diploma-Checker/diploma-checker-download
+        run: |
+          if [ -n "$TAG" ]; then
+            if [ "$TAG" = "latest" ]; then TAG=$(gh release view -R "$DOWNLOAD_REPO" --json tagName --jq .tagName); fi
+            if [ -z "$REF" ]; then
+              short=$(gh release view "$TAG" -R "$DOWNLOAD_REPO" --json body --jq .body | grep -oP 'Built from \K[0-9a-f]+' | tail -1) \
+                || { echo "::error::$TAG does not say what it was built from: give 'ref'"; exit 1; }
+              REF=$(gh api "repos/$GITHUB_REPOSITORY/commits/$short" --jq .sha)
+            fi
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
       - id: pick
         env:
           PLATFORMS: ${{ inputs.platforms }}
@@ -65,7 +88,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ needs.plan.outputs.ref }}
 
       # the gpu build (environment, build, archive) needs tens of GB; remove what the runner has but we do not use
       - name: Free disk space
@@ -89,6 +112,20 @@ jobs:
           path: DiplomaChecker-linux-${{ matrix.variant }}.tar.gz*
           compression-level: 0   # the archive is compressed already
 
+      - uses: actions/checkout@v4
+        if: needs.plan.outputs.tag != ''
+        with:
+          path: workflow-tools
+          sparse-checkout: tools
+
+      - name: Add the files to the release
+        if: needs.plan.outputs.tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.DOWNLOAD_REPO_TOKEN }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: workflow-tools/tools/upload_cli_files.sh "$TAG" linux ${{ matrix.variant }}
+
   windows:
     needs: plan
     if: needs.plan.outputs.windows != ''
@@ -101,7 +138,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ needs.plan.outputs.ref }}
 
       - uses: astral-sh/setup-uv@v6
         with:
@@ -142,3 +179,17 @@ jobs:
           name: DiplomaChecker-windows-${{ matrix.variant }}
           path: DiplomaChecker-windows-${{ matrix.variant }}.zip*
           compression-level: 0
+
+      - uses: actions/checkout@v4
+        if: needs.plan.outputs.tag != ''
+        with:
+          path: workflow-tools
+          sparse-checkout: tools
+
+      - name: Add the files to the release
+        if: needs.plan.outputs.tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.DOWNLOAD_REPO_TOKEN }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: workflow-tools/tools/upload_cli_files.sh "$TAG" windows ${{ matrix.variant }}
