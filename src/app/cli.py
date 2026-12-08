@@ -740,6 +740,34 @@ def _smoke(ctx, _param, value):
         ctx.exit(smoke_test())
 
 
+def uninstall_program(console, keep_models, remove_data, yes):
+    """--uninstall: list what goes, ask unless --yes, and delete once this process has ended."""
+    from common import uninstall
+
+    if not uninstall.available():
+        console.print(escape(t("cli.uninstall_unavailable")), style="red", highlight=False)
+        return EXIT_FAILED
+    try:
+        plan = uninstall.make_plan(remove_models=not keep_models, remove_data=remove_data)
+    except (OSError, ValueError) as e:
+        console.print(escape(t("uninstall.failed", error=e)), style="red", highlight=False)
+        return EXIT_FAILED
+    for path in plan.remove:
+        console.print(escape(f"  {path}"), highlight=False, soft_wrap=True)
+    console.print(escape(t("uninstall.size", size=f"{plan.size() / 1024 ** 3:.1f}")), highlight=False)
+    if not yes:
+        try:
+            answer = input(t("cli.uninstall_confirm"))
+        except (EOFError, KeyboardInterrupt):
+            answer = ""
+        if answer.strip().lower() != t("cli.uninstall_yes"):
+            console.print(escape(t("cli.uninstall_cancelled")), highlight=False)
+            return EXIT_CANCELLED
+    uninstall.start(plan)
+    console.print(escape(t("cli.uninstall_started")), highlight=False)
+    return EXIT_OK
+
+
 def _version(ctx, _param, value):
     if value and not ctx.resilient_parsing:
         from common.version import APP_VERSION
@@ -761,9 +789,15 @@ def _version(ctx, _param, value):
 @click.option("--download-models", is_flag=True,
               help="Pobierz brakujące modele AI przed analizą (cli-cpu, cli-gpu) / download missing AI models first")
 @click.option("--accept-terms", is_flag=True, help="Akceptuję licencję i warunki / I accept the terms of use")
+@click.option("--uninstall", "remove_app", is_flag=True,
+              help="Odinstaluj program (Linux) / uninstall the program (Linux)")
+@click.option("--keep-models", is_flag=True, help="Przy --uninstall zostaw modele AI / keep the AI models")
+@click.option("--remove-data", is_flag=True, help="Przy --uninstall usuń też ustawienia / also remove the settings")
+@click.option("--yes", is_flag=True, help="Przy --uninstall nie pytaj o potwierdzenie / do not ask for confirmation")
 @click.option("--version", is_flag=True, expose_value=False, is_eager=True, callback=_version)
 @click.option("--smoke-test", is_flag=True, expose_value=False, is_eager=True, hidden=True, callback=_smoke)
-def main(pdf, mode, language, config_path, out_dir, program_locale, no_images, download_models, accept_terms):
+def main(pdf, mode, language, config_path, out_dir, program_locale, no_images, download_models, accept_terms,
+         remove_app, keep_models, remove_data, yes):
     """DiplomaChecker: bez argumentów rozpoczyna sesję w terminalu; z plikami PDF sprawdza je i kończy działanie.
 
     Without arguments it starts a terminal session; with PDF files it checks them and exits."""
@@ -775,6 +809,9 @@ def main(pdf, mode, language, config_path, out_dir, program_locale, no_images, d
     console = Console(highlight=False)
     crash_log.enable()
     process_guard.install()
+
+    if remove_app:      # before the terms: nobody has to accept them to remove the program
+        process_guard.exit_now(uninstall_program(console, keep_models, remove_data, yes))
 
     interactive_input = sys.stdin.isatty()
     if not ensure_terms(console, accept_terms, interactive_input and not pdf):
