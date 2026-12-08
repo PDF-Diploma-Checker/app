@@ -12,7 +12,8 @@ from .message_box import MessageBox
 from .ai_setup_dialog import AiSetupDialog
 from .license_dialog import LicenseDialog
 from .model_download_dialog import download_models
-from common import gpu_check
+from .uninstall_dialog import UninstallDialog
+from common import gpu_check, uninstall
 from common.version import APP_VERSION
 
 CONTROL_WIDTH = 150
@@ -261,6 +262,19 @@ class SettingsDialog(QDialog):
         models_row.addWidget(self.models_status, 1)
         models_row.addWidget(self.btn_download, 0, Qt.AlignVCenter)
         main_layout.addLayout(self._row(t("settings.models"), t("settings.models_desc"), models_row, stacked=True))
+
+        if uninstall.available():
+            main_layout.addSpacing(24)
+            btn_uninstall = QPushButton(t("uninstall.open"))
+            btn_uninstall.setFixedHeight(CONTROL_HEIGHT)
+            btn_uninstall.setStyleSheet(styles.GRAY_BUTTON_STYLE + "QPushButton { padding: 0 14px; }")
+            btn_uninstall.setCursor(Qt.PointingHandCursor)
+            btn_uninstall.setAutoDefault(False)
+            btn_uninstall.clicked.connect(lambda: UninstallDialog(self).exec())
+            uninstall_row = QHBoxLayout()
+            uninstall_row.addWidget(btn_uninstall)
+            uninstall_row.addStretch(1)
+            main_layout.addLayout(uninstall_row)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)

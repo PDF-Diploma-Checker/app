@@ -7,6 +7,10 @@ import fitz
 from analysis.extraction.raw_extraction.bare_struct import (
     TextLine,
 )
+
+_CAPTION_BELOW = re.compile(r"(?i)(rys\.|rysunek|tab\.|tabela|fig\.|figure|table|źródło:|source:)")
+
+
 class GeometryClassifier:
     """Class responsible for geometry analysis. Includes: Page geometry, margins, justification, headers and footers."""
     def calculate_margins(self, blocks, width, height) -> Dict[str, float]:
@@ -186,6 +190,65 @@ class GeometryClassifier:
             logging.error(f"Error checking if block is footer: {e}")
             return False
         
+    def blocks_under_footnote_rule(self, raw_blocks: list, drawings: list, page_height: float) -> list:
+        """Text blocks under the rule which separates footnotes from the text. It is taken for that rule only when it
+        starts at the left margin, is much shorter than the text, touches no other drawing (a border of a table does),
+        and the number right under it is raised and is also a raised number in the text above on the same page.
+        This adds to is_footnote: a footnote of many lines may hold lines which look like ordinary text."""
+        lines = [line for block in raw_blocks if block.get("type") == 0 for line in block.get("lines", [])]
+        spans = [span for line in lines for span in line["spans"] if span["text"].strip()]
+        if not spans:
+            return []
+
+        raised = []     # (number, span)
+        for line in lines:
+            main = max(line["spans"], key=lambda s: len(s["text"]))
+            for span in line["spans"]:
+                number = re.fullmatch(r"(\d{1,3})\)?", span["text"].strip())
+                if number and (span["flags"] & 1
+                               or (span is not main and span["origin"][1] < main["origin"][1] - 1.5)):
+                    raised.append((number.group(1), span))
+
+        left = min(span["bbox"][0] for span in spans)
+        width = max(span["bbox"][2] for span in spans) - left
+        rects = [fitz.Rect(drawing["rect"]) for drawing in drawings]
+
+        def alone(rule):
+            x0, y0, x1, y1 = rule.x0 - 3, rule.y0 - 3, rule.x1 + 3, rule.y1 + 3
+            return sum(r.x0 <= x1 and r.x1 >= x0 and r.y0 <= y1 and r.y1 >= y0 for r in rects) == 1
+
+        rules = [r for r in rects
+                 if r.height < 1.6 and 0.25 * width <= r.width <= 0.5 * width
+                 and abs(r.x0 - left) < 45 and r.y0 > page_height * 0.3]
+        for rule in sorted(rules, key=lambda r: -r.y0):     # the lowest one first
+            under = [s for s in spans if s["bbox"][1] >= rule.y0 - 2 and s["bbox"][0] < rule.x1]
+            if not under or not alone(rule):
+                continue
+            first = min(under, key=lambda s: (round(s["bbox"][1] / 6), s["bbox"][0]))
+            number = next((n for n, span in raised if span is first), None)
+            if first["bbox"][1] - rule.y0 > 20 or number is None:
+                continue
+            if not any(n == number and span["bbox"][1] < rule.y0 for n, span in raised):
+                continue
+
+            first_line = next(line for line in lines if any(span is first for span in line["spans"]))
+            size = max(first_line["spans"], key=lambda s: len(s["text"]))["size"]
+            found, bottom = [], rule.y0
+            below = [b for b in raw_blocks if b.get("type") == 0 and b["bbox"][1] >= rule.y0 - 2]
+            for block in sorted(below, key=lambda b: b["bbox"][1]):
+                # footnotes stand together: after a wider gap comes e.g. a table which LaTeX moved to the page bottom
+                if block["bbox"][1] - bottom > 1.5 * size:
+                    break
+                text = "".join(s["text"] for line in block["lines"] for s in line["spans"]).strip()
+                longest = max((s for line in block["lines"] for s in line["spans"]), key=lambda s: len(s["text"]))
+                # larger text, a caption or a page number ends the footnotes
+                if longest["size"] > size + 0.5 or text.isdigit() or _CAPTION_BELOW.match(text):
+                    break
+                found.append(block)
+                bottom = max(bottom, block["bbox"][3])
+            return found
+        return []
+
     def is_footnote(self, raw_block: dict, page_height: float, dominant_font_size: float | None = None, prev_block_was_footnote: bool = False,) -> bool:
         """
         Check whether block is a footnote

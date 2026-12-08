@@ -9,6 +9,7 @@ from analysis.extraction.raw_extraction.bare_struct import DocumentData
 from analysis.extraction.linguistics_conversion.schema import FinalDocument, word_pieces
 from analysis.extraction.linguistics_conversion.converter_linguistics_clean import PDFMapper, get_acronym_pages
 from common.errors.error_struct import Error, FileError, Module
+from common.findings import NUMBERING_CATEGORIES
 from collections import Counter
 from dataclasses import dataclass
 from typing import List
@@ -34,6 +35,10 @@ def _comparable_toc_title(text):
         r"\1", text.strip(), flags=re.IGNORECASE,
     )
     return _comparable_title(text)
+
+
+def _has_numbering_error(errors):
+    return any(error.category in NUMBERING_CATEGORIES for error in errors)
 
 
 VALID_PAGE_OFFSETS = (0, 1)     # the numbering starts after the title page, or counts it as page 1
@@ -138,8 +143,18 @@ def _same_caption(listed, printed, numbered):
     return len(os.path.commonprefix([listed, printed])) >= SAME_START
 
 
-def _listed_caption_on_page(page, entry, kind):
-    """Check captions even when image/table detection lost their association."""
+_TEX = re.compile(r"latex|pdftex|luatex|xetex|xdvipdfmx", re.IGNORECASE)     # not "tex" alone: iText is not TeX
+
+
+def _made_by_tex(document):
+    metadata = getattr(document, "metadata", None) or {}
+    return bool(_TEX.search(f"{metadata.get('creator', '')} {metadata.get('producer', '')}"))
+
+
+def _listed_caption_on_page(page, entry, kind, any_title=False):
+    """Check captions even when image/table detection lost their association.
+    any_title: a caption of the listed number is enough. LaTeX writes the list itself, so another title there is the
+    short one given to the caption command in brackets."""
     expected = _caption_title(entry.title)
     if not expected:
         return False
@@ -170,6 +185,8 @@ def _listed_caption_on_page(page, entry, kind):
             continue
         end = captions[i + 1].start() if i + 1 < len(captions) else len(text)
         printed = _caption_title(text[match.end():end])
+        if any_title and number:
+            return True
         if printed.startswith(expected) or (number and _same_caption(expected, printed, True)):
             return True
     return False
@@ -1270,6 +1287,9 @@ class RedactionValidator:
             is_toc = False
             return None, is_toc
 
+        if _has_numbering_error(self.errors):
+            return [], is_toc
+
         offset = _printed_page_offset(self.document_data)
         toc_pages = getattr(self.document_data.toc, "page_nums", [])
         for entry in self.document_data.toc.entries:
@@ -1360,14 +1380,18 @@ class RedactionValidator:
             self.errors.append(error)
             return
 
+        if _has_numbering_error(self.errors):
+            return []
+
         offset = _printed_page_offset(self.document_data)
         list_pages = set(getattr(self.document_data.tot, "page_nums", ()))
+        from_tex = _made_by_tex(self.document_data)
         for entry in self.document_data.tot.entries:
             correct_page = any(
                 page.number not in list_pages
                 and (_footer_number(page) if _footer_number(page) is not None
                      else page.number + offset) == entry.page
-                and _listed_caption_on_page(page, entry, "table")
+                and _listed_caption_on_page(page, entry, "table", from_tex)
                 for page in self.document_data.pages
             )
 
@@ -1417,14 +1441,18 @@ class RedactionValidator:
             is_toc = False
             return None, is_toc
 
+        if _has_numbering_error(self.errors):
+            return []
+
         offset = _printed_page_offset(self.document_data)
         list_pages = set(getattr(self.document_data.tof, "page_nums", ()))
+        from_tex = _made_by_tex(self.document_data)
         for entry in self.document_data.tof.entries:
             correct_page = any(
                 page.number not in list_pages
                 and (_footer_number(page) if _footer_number(page) is not None
                      else page.number + offset) == entry.page
-                and _listed_caption_on_page(page, entry, "figure")
+                and _listed_caption_on_page(page, entry, "figure", from_tex)
                 for page in self.document_data.pages
             )
 
