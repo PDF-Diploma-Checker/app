@@ -78,10 +78,15 @@ def _is_app(folder):
     return (folder / "_internal").is_dir()
 
 
+def _left_by_uninstall(folder):
+    """Only the settings or the models of an uninstalled app: installing there again picks them up."""
+    return folder.is_dir() and any(folder.iterdir()) and all(e.name in delta.PRESERVE for e in folder.iterdir())
+
+
 def resolve_target(chosen):
     """The folder to install into: an app's own or an empty one, else a new subfolder, so nothing is mixed with it."""
     chosen = Path(chosen).expanduser().resolve()
-    if not chosen.exists() or _is_app(chosen) or not any(chosen.iterdir()):
+    if not chosen.exists() or _is_app(chosen) or not any(chosen.iterdir()) or _left_by_uninstall(chosen):
         return chosen
     return chosen / APP_DIR_NAME
 
