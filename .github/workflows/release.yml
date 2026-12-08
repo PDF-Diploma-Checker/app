@@ -7,6 +7,7 @@
 #   patch     tools/patch_release.py     the changed files on top of the base release: a minute, no build
 #   full-*    the build workflows        the Windows and Linux variants that cannot be patched (hours for gpu)
 #   finalize  tools/verify_release.py    every manifest complete and consistent, then the draft is published
+#                                        and Build CLI is started to add the terminal version to it
 #
 # Needs the secret DOWNLOAD_REPO_TOKEN: a token that can write to PDF-Diploma-Checker/diploma-checker-download.
 # Run it by hand for a full build of everything ("force_full") or to release without publishing ("publish" off).
@@ -159,6 +160,9 @@ jobs:
       always() && needs.plan.outputs.skip == 'false'
       && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write      # to start the build of the terminal version
     steps:
       - uses: actions/checkout@v4
         with:
@@ -184,3 +188,13 @@ jobs:
           gh release edit "$TAG" -R PDF-Diploma-Checker/diploma-checker-download \
             --notes "DiplomaChecker ${TAG#v}"$'\n\n'"Built from ${{ needs.plan.outputs.head }}" \
             --draft=false --latest
+
+      # as a run of its own: its gpu builds take hours and the next release must not wait for them
+      - name: Start the build of the terminal version
+        if: github.event_name != 'workflow_dispatch' || inputs.publish
+        continue-on-error: true       # the release is out either way; Build CLI can also be run by hand
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh workflow run build_cli.yml -R "$GITHUB_REPOSITORY" --ref "${{ github.ref_name }}"
+          -f tag="${{ needs.plan.outputs.tag }}"

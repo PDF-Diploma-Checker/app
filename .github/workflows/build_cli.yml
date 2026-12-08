@@ -1,5 +1,6 @@
 # Builds the terminal version (src/app/cli.py, DiplomaChecker-cli.spec) for Linux and Windows on GitHub runners: no
-# Windows computer, no CUDA toolkit and no NVIDIA card needed. Run it by hand (Actions > Build CLI > Run workflow).
+# Windows computer, no CUDA toolkit and no NVIDIA card needed. The Release workflow starts it for every release it
+# publishes; it can also be run by hand (Actions > Build CLI > Run workflow).
 #
 # The result of each variant is an artifact with DiplomaChecker-<linux|windows>-<variant>.tar.gz / .zip; an archive
 # above GitHub's 2 GiB per release file is cut into .001, .002, ... (as the release files of the window version) and
@@ -30,6 +31,11 @@ on:
         description: "Release to add the files to, e.g. v0.9.0 or latest (empty = artifacts only)"
         required: false
         default: ""
+
+# a newer release replaces a build for an older one that is still running; builds without a release are left alone
+concurrency:
+  group: build-cli-${{ inputs.tag != '' && 'release' || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   plan:
