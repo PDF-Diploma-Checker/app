@@ -637,6 +637,21 @@ def post_process_block(block: TextBlock) -> TextBlock:
                     text = "".join(fixed_text_chars)
                     current_span.text = text
 
+                # LaTeX draws the accent of a capital letter as its own span above it: "˙" + "Zeby". The mark has
+                # the font of the text before it, so only its position tells which letter it belongs to.
+                k = len(fixed_spans) - 1
+                while k >= 0 and not fixed_spans[k].text.strip():
+                    k -= 1
+                mark = fixed_spans[k] if k >= 0 else None
+                accented = MAPS.get(ord(mark.text.strip()), {}) if mark and len(mark.text.strip()) == 1 else {}
+                if ord(text[0]) in accented:
+                    center = (mark.bbox[0] + mark.bbox[2]) / 2
+                    x0 = current_span.bbox[0]
+                    if x0 - 1.0 <= center <= x0 + 0.6 * current_span.size:
+                        text = chr(accented[ord(text[0])]) + text[1:]
+                        current_span.text = text
+                        del fixed_spans[k]
+
                 if text and text[0] in MERGE_TARGETS and fixed_spans:
                     prev_span = fixed_spans[-1]
                     prev_span.text = prev_span.text + text
