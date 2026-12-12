@@ -495,11 +495,14 @@ def parse_text_block(
                         if overlapping and all(x in used_words for x in overlapping):
                             continue
 
-                        changed_font = next(
-                            (s["font"] for s in raw_line["spans"][idx_raw + 1:] if s["text"].strip()),
+                        following_span = next(
+                            (s for s in raw_line["spans"][idx_raw + 1:] if s["text"].strip()),
                             None,
                         )
-                        if changed_font is not None and changed_font != raw_span["font"] and any(
+                        # a name set in a smaller size ("(" + 9.96 pt "multilingual-e5-large") is another span too
+                        if following_span is not None and (
+                                following_span["font"] != raw_span["font"]
+                                or round(following_span["size"], 2) != round(raw_span["size"], 2)) and any(
                                 check_if_span_taken(x, raw_span, raw_line) for x in overlapping):
                             continue
                         current_span_id += 1
