@@ -6,6 +6,7 @@ a form better suited for linguistics and LLM
 import logging
 import re
 import statistics
+from collections import Counter
 import unicodedata
 
 logger = logging.getLogger(__name__)
@@ -2689,7 +2690,9 @@ class PDFMapper:
                 continue
 
             search_targets = []
+            block_words = getattr(block, "words", [])
             if hasattr(block, "items"):
+                block_words = [w for item in block.items for w in item.words or []]
                 for item in block.items:
                     search_targets.append((item.text, item.words))
             else:
@@ -2715,9 +2718,9 @@ class PDFMapper:
                             if word.start_char < end_pos and word.end_char > start_pos:
                                 word.incorrect_bibliography = 1
                     elif nums:
-                        self._flag_missing_space_before_citation(text, words, match.start(), match.end())
+                        self._flag_missing_space_before_citation(text, words, match.start(), match.end(), block_words)
 
-    def _flag_missing_space_before_citation(self, text, words, start_pos, end_pos):
+    def _flag_missing_space_before_citation(self, text, words, start_pos, end_pos, block_words):
         """
         Marks a correct citation "[n]" that is written without a space after the word before it ("tekst[17]").
         It is recognised either from the text (the word and the citation are one string) or from the geometry
@@ -2728,6 +2731,11 @@ class PDFMapper:
             return
         if any(mono in (getattr(w, "font", "") or "").lower() for w in cited for mono in self.MONOSPACE_FONTS):
             return                                                      # program code, not a citation
+        styles = Counter()
+        for word in block_words:
+            styles[(word.font, word.italic)] += len(word.text)
+        if styles and (cited[0].font, cited[0].italic) != styles.most_common(1)[0][0]:
+            return                              # another font than the text around it (code, italic): an index
         before = text[max(0, start_pos - 30):start_pos]
         if before.endswith(" "):
             if not cited[0].glued_to_prev:
