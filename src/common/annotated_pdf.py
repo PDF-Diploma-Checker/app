@@ -3,7 +3,7 @@ Used by the window version (export) and the terminal version."""
 
 import logging
 
-import fitz
+import pymupdf as fitz
 
 from common.findings import finding_kind, page_index
 from common.i18n import t

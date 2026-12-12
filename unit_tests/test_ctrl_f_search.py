@@ -14,7 +14,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 _HOME = tempfile.mkdtemp(prefix="dc_test_ctrl_f_")
 os.environ["DIPLOMACHECKER_HOME"] = _HOME
 
-import fitz
+import pymupdf as fitz
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication

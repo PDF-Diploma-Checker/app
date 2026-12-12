@@ -8,7 +8,7 @@ import subprocess
 from types import SimpleNamespace
 import unittest
 
-import fitz
+import pymupdf as fitz
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
 from analysis.extraction.main_extractor import extractPDF

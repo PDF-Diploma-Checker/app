@@ -12,7 +12,7 @@ import datetime
 import os
 import re
 
-import fitz
+import pymupdf as fitz
 
 from analysis.modules.linguistics.abstract_word_count import RECOMMENDED_MIN_WORDS, found_abstracts
 

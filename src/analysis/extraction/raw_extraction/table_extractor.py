@@ -1,4 +1,4 @@
-import fitz  # PyMuPDF
+import pymupdf as fitz  # PyMuPDF
 import logging
 
 from analysis.extraction.raw_extraction.bare_struct import (

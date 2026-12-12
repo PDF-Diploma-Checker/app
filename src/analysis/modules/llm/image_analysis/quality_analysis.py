@@ -14,7 +14,7 @@ except ImportError:
     raise ImportError("Brak biblioteki Pillow. Uruchom: pip install Pillow")
 
 try:
-    import fitz
+    import pymupdf as fitz
 except ImportError:
     logger.exception("Missing required dependency: PyMuPDF")
     raise ImportError("Brak biblioteki PyMuPDF. Uruchom: pip install PyMuPDF")

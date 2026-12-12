@@ -8,7 +8,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-import fitz  # noqa: E402
+import pymupdf as fitz  # noqa: E402
 
 CLOSING = "(81,25) i model-x-2.5B (79,10)."
 

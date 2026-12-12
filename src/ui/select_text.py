@@ -290,7 +290,7 @@ class SelectablePdfView(QPdfView):
             words = None
             if self._source_path:
                 try:
-                    import fitz
+                    import pymupdf as fitz
                     with fitz.open(self._source_path) as pdf:
                         words = pdf[index].get_text("words")
                 except Exception:

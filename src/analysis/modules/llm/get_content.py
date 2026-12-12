@@ -2,7 +2,7 @@
 
 import re
 import logging
-import fitz
+import pymupdf as fitz
 from dataclasses import dataclass
 from pathlib import Path
 from collections import Counter
