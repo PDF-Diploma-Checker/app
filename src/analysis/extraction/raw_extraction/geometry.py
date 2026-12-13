@@ -2,7 +2,7 @@ import logging
 import statistics
 from typing import Dict
 import re
-import fitz
+import pymupdf as fitz
 
 from analysis.extraction.raw_extraction.bare_struct import (
     TextLine,

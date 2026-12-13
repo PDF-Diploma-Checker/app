@@ -109,6 +109,29 @@ def in_name_token(text, start, end, min_letters=3):
     after = re.match(r'\S*', text[end:]).group()
     return sum(c.isalpha() for c in before + after) >= min_letters
 
+# units written right after a value ("3.5cm"): these stay decimals to check. A bare "B" is left out, it stands
+# for billions of parameters ("0.6B").
+UNITS = {"mm", "cm", "dm", "m", "km", "nm", "µm", "μm", "mg", "g", "kg", "t", "ml", "l",
+         "ns", "µs", "μs", "ms", "s", "min", "h", "Hz", "kHz", "MHz", "GHz", "V", "mV", "kV", "A", "mA", "mAh",
+         "W", "mW", "kW", "MW", "kWh", "N", "Nm", "J", "kJ", "Pa", "kPa", "MPa", "K", "dB", "rad", "px", "pt", "dpi",
+         "fps", "kb", "kB", "KB", "MB", "GB", "TB", "Mb", "Gb", "x", "zł", "gr", "tys", "mln", "mld",
+         "USD", "EUR", "GBP", "usd", "eur", "gbp"}
+# fonts of program code; TeX names its typewriter fonts "cmtt", "t1xtt", "sftt" instead of "mono"
+CODE_FONT = re.compile(r"mono|courier|consolas|code|typewriter|nimbusmon|(?:cm|sf|ec|tx|px|x)tt", re.IGNORECASE)
+
+
+def has_glued_letters(text, end):
+    '''Checks if letters follow the number directly and are not a unit: "802.11ad", "0.6B".'''
+    letters = re.match(r'[^\W\d_]*', text[end:]).group()
+    return bool(letters) and letters not in UNITS
+
+
+def in_code_font(block, match):
+    '''Checks if the number is written in a font of program code.'''
+    return any(CODE_FONT.search(word.font or "") for word in block.words
+               if word.word_index in match.word_idxs and match.content in word.text)
+
+
 def check_decimal_matches(potential_matches, block, chapter_numbers, error_tolerance, chapter_nums):
     '''Filters candidate decimal matches. Discards section/chapter numbering, values inside quotes or proper names
     and listing references.'''
@@ -135,6 +158,8 @@ def check_decimal_matches(potential_matches, block, chapter_numbers, error_toler
         if match.content in chapter_numbers and not in_black_list:
             continue
         if (before_text.endswith('[') or before_text.endswith('(')) and (after_text.startswith(']') or after_text.startswith(')')):
+            continue
+        if has_glued_letters(block.contents, match_end) or in_code_font(block.block, match):
             continue
         if check_quotes(match.offset, match.offset + match.error_length, block.contents):
             is_error = 0

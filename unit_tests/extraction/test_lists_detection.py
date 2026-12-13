@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace as NS
 
-import fitz
+import pymupdf as fitz
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "src"))

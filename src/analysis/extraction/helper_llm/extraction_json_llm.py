@@ -4,7 +4,7 @@ W przyszłości proponuje to przenieść jako metody struktury zamiast oddzielny
 """
 
 import os
-import fitz  # PyMuPDF
+import pymupdf as fitz  # PyMuPDF
 import statistics
 from typing import Dict
 import re

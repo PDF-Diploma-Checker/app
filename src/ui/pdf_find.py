@@ -4,7 +4,7 @@ search_pdf_matches   finds every occurrence of a query across the pages of a PDF
 PdfFindBar           compact floating search bar placed in the top-right corner of the PDF view
 """
 
-import fitz
+import pymupdf as fitz
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (

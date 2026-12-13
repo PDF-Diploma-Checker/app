@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-import fitz  # PyMuPDF
+import pymupdf as fitz  # PyMuPDF
 import logging
 import re
 
