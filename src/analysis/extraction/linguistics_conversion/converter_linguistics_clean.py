@@ -1478,7 +1478,17 @@ class PDFMapper:
         """
         for i in range(end - 1, -1, -1):
             block = self.logical_blocks[i]
-            if block.type in ("image_description", "table_description") or self._is_float_text(block.content):
+            words = getattr(block, "words", [])
+            is_caption_fragment = (
+                bool(words)
+                and hasattr(words[0], "page_number")
+                and self._is_figure_caption_fragment(words)
+            )
+            if (
+                block.type in ("image_description", "table_description")
+                or self._is_float_text(block.content)
+                or is_caption_fragment
+            ):
                 continue
             if block.type == "paragraph" and self._ends_with_line_hyphen(block.content.rstrip()):
                 return i
@@ -1528,12 +1538,16 @@ class PDFMapper:
             start = None
             if rest.type == "paragraph" and rest.words and not self._is_float_text(rest.content):
                 start = self._find_broken_paragraph(i)
-            # without a caption or a source between them, the two blocks were not split by a figure
-            if start is None or start == i - 1 or not self.logical_blocks[start].words:
+            # Adjacent blocks on one page aren't separated by a float; a page boundary can split a paragraph.
+            if start is None or not self.logical_blocks[start].words:
                 i += 1
                 continue
+
             head_block = self.logical_blocks[start]
             head, tail = head_block.words[-1], rest.words[0]
+            if start == i - 1 and head.page_number == tail.page_number:
+                i += 1
+                continue
             # a further line of a source split off as a block of its own is smaller than the body text or indented
             # (the margins of facing pages differ, hence the wide limit)
             indent = tail.bbox[0] - min(word.bbox[0] for word in head_block.words)
@@ -2250,7 +2264,8 @@ class PDFMapper:
                     self.list_buffer[-1]["item"].ends_with_formula = True
                 continue
 
-            is_hdr = self.is_header(words_info)
+            is_caption_fragment = self._is_figure_caption_fragment(words_info)
+            is_hdr = self.is_header(words_info) and not is_caption_fragment
             in_bib = getattr(self, "in_bibliography_section", False)
             if is_hdr and in_bib:
                 is_bold = all(w.bold for w in words_info)
@@ -2379,6 +2394,8 @@ class PDFMapper:
                     else:
                         self._caption_continues = False
                         self._empty_paragraph_buffer("odcięcie - koniec bloku podpisu")
+                elif is_caption_fragment:
+                    self._empty_paragraph_buffer("odcięcie - fragment podpisu")
 
         for table in page.tables:
             ve = VisualElement(
