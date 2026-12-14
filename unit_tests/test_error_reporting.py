@@ -50,7 +50,7 @@ class LlmFailureTest(unittest.TestCase):
 class ReportShowsFailureTest(unittest.TestCase):
     def test_pdf_report(self):
         try:
-            import fitz
+            import pymupdf as fitz
             from ui.report_pdf import build_report_pdf
         except ImportError as error:
             self.skipTest(str(error))

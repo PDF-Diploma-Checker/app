@@ -9,7 +9,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-import fitz
+import pymupdf as fitz
 
 from analysis.extraction.linguistics_conversion.converter_linguistics_clean import (
     PDFMapper,

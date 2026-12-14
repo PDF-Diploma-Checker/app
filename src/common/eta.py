@@ -108,7 +108,7 @@ def doc_facts(pdf_path):
         try:
             import pymupdf as fitz
         except ImportError:
-            import fitz
+            import pymupdf as fitz
         with fitz.open(pdf_path) as doc:
             pages = doc.page_count
             chars = sum(len(page.get_text()) for page in doc)

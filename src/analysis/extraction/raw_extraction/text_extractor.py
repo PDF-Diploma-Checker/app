@@ -495,11 +495,14 @@ def parse_text_block(
                         if overlapping and all(x in used_words for x in overlapping):
                             continue
 
-                        changed_font = next(
-                            (s["font"] for s in raw_line["spans"][idx_raw + 1:] if s["text"].strip()),
+                        following_span = next(
+                            (s for s in raw_line["spans"][idx_raw + 1:] if s["text"].strip()),
                             None,
                         )
-                        if changed_font is not None and changed_font != raw_span["font"] and any(
+                        # a name set in a smaller size ("(" + 9.96 pt "multilingual-e5-large") is another span too
+                        if following_span is not None and (
+                                following_span["font"] != raw_span["font"]
+                                or round(following_span["size"], 2) != round(raw_span["size"], 2)) and any(
                                 check_if_span_taken(x, raw_span, raw_line) for x in overlapping):
                             continue
                         current_span_id += 1
@@ -636,6 +639,21 @@ def post_process_block(block: TextBlock) -> TextBlock:
                 if has_changes:
                     text = "".join(fixed_text_chars)
                     current_span.text = text
+
+                # LaTeX draws the accent of a capital letter as its own span above it: "˙" + "Zeby". The mark has
+                # the font of the text before it, so only its position tells which letter it belongs to.
+                k = len(fixed_spans) - 1
+                while k >= 0 and not fixed_spans[k].text.strip():
+                    k -= 1
+                mark = fixed_spans[k] if k >= 0 else None
+                accented = MAPS.get(ord(mark.text.strip()), {}) if mark and len(mark.text.strip()) == 1 else {}
+                if ord(text[0]) in accented:
+                    center = (mark.bbox[0] + mark.bbox[2]) / 2
+                    x0 = current_span.bbox[0]
+                    if x0 - 1.0 <= center <= x0 + 0.6 * current_span.size:
+                        text = chr(accented[ord(text[0])]) + text[1:]
+                        current_span.text = text
+                        del fixed_spans[k]
 
                 if text and text[0] in MERGE_TARGETS and fixed_spans:
                     prev_span = fixed_spans[-1]

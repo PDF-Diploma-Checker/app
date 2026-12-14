@@ -6,6 +6,7 @@ a form better suited for linguistics and LLM
 import logging
 import re
 import statistics
+from collections import Counter
 import unicodedata
 
 logger = logging.getLogger(__name__)
@@ -485,7 +486,8 @@ class PDFMapper:
 
         if line_text.strip().isdigit():
             result = False
-        elif self._classify_block_content(line_text, None)[0] == "list":
+        elif (self._classify_block_content(line_text, None)[0] == "list"
+              and not self._is_repeated_hyphen(prev_text or item.text, line_text)):
             result = False
         elif item.words and getattr(geom, "font_size", None) and (geom.font_size < statistics.median(w.size for w in item.words) - 1.2):
             result = False
@@ -1959,7 +1961,8 @@ class PDFMapper:
 
                 line_type, _ = self._classify_block_content(tmp_line_text_sp, current_marker)
 
-                if line_type == "list" and full_text.strip():
+                if (line_type == "list" and full_text.strip()
+                        and not self._is_repeated_hyphen(full_text, tmp_line_text_sp)):
                     prev_type, prev_marker = self._classify_block_content(
                         full_text, current_marker
                     )
@@ -2296,6 +2299,14 @@ class PDFMapper:
                 [s for l in block.lines for s in l.spans]
             )
             block_type, marker_type = self._classify_block_content(full_text, current_marker)
+            # in some PDFs every line is a block of its own, so the line before is in one of the buffers
+            previous_text = (
+                self.paragraph_buffer[-1]["content"] if self.paragraph_buffer
+                else self.list_buffer[-1]["item"].text if is_valid_list_cont and self.list_buffer
+                else ""
+            )
+            if block_type == "list" and self._is_repeated_hyphen(previous_text, full_text):
+                block_type, marker_type = "paragraph", None
 
             if block_type == "list":
                 self._empty_paragraph_buffer("wykryto listę")
@@ -2689,7 +2700,9 @@ class PDFMapper:
                 continue
 
             search_targets = []
+            block_words = getattr(block, "words", [])
             if hasattr(block, "items"):
+                block_words = [w for item in block.items for w in item.words or []]
                 for item in block.items:
                     search_targets.append((item.text, item.words))
             else:
@@ -2715,9 +2728,9 @@ class PDFMapper:
                             if word.start_char < end_pos and word.end_char > start_pos:
                                 word.incorrect_bibliography = 1
                     elif nums:
-                        self._flag_missing_space_before_citation(text, words, match.start(), match.end())
+                        self._flag_missing_space_before_citation(text, words, match.start(), match.end(), block_words)
 
-    def _flag_missing_space_before_citation(self, text, words, start_pos, end_pos):
+    def _flag_missing_space_before_citation(self, text, words, start_pos, end_pos, block_words):
         """
         Marks a correct citation "[n]" that is written without a space after the word before it ("tekst[17]").
         It is recognised either from the text (the word and the citation are one string) or from the geometry
@@ -2728,6 +2741,11 @@ class PDFMapper:
             return
         if any(mono in (getattr(w, "font", "") or "").lower() for w in cited for mono in self.MONOSPACE_FONTS):
             return                                                      # program code, not a citation
+        styles = Counter()
+        for word in block_words:
+            styles[(word.font, word.italic)] += len(word.text)
+        if styles and (cited[0].font, cited[0].italic) != styles.most_common(1)[0][0]:
+            return                              # another font than the text around it (code, italic): an index
         before = text[max(0, start_pos - 30):start_pos]
         if before.endswith(" "):
             if not cited[0].glued_to_prev:
@@ -3299,6 +3317,12 @@ class PDFMapper:
         never ends a paragraph, also not a caption: "Tabela 9.1. ... środo-" / "wiskach, z krokiem ..." is one text."""
         return bool(re.search(r"[A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]{2,}-$", text))
 
+    @staticmethod
+    def _is_repeated_hyphen(first, second):
+        """True when a compound broken at its hyphen has the hyphen written again on the next line ("bge-" /
+        "-reranker"), as Polish typesetting does. That hyphen is not a list marker: a list item has a space after it."""
+        return bool(re.search(r"\w-$", first.rstrip()) and re.match(r"-(?=\w)", second.lstrip()))
+
     @classmethod
     def _is_cross_line_soft_hyphen(cls, w1, w2, in_url: bool = False) -> bool:
         if in_url or cls._is_word_monospace(w1) or cls._is_word_monospace(w2):
@@ -3312,11 +3336,27 @@ class PDFMapper:
             return False
         return True
 
+    @staticmethod
+    def _bare_word(text):
+        return text.strip("()[]{}<>.,;:!?\"'„”“«»").lower()
+
+    def _is_hyphenated_compound(self, w1, w2):
+        """True when a compound which already has a hyphen is hyphenated once more at a line end ("bge-re-" /
+        "ranker"). The last hyphen may belong to the word ("state-of-the-" / "art"), so it is taken for a line-end
+        hyphen only when the word without it is written elsewhere in the document ("bge-reranker")."""
+        first, second = self._bare_word(w1.text), self._bare_word(w2.text)
+        if not re.search(r"\w-\w+-$", first) or not re.match(r"[a-ząćęłńóśźż]", w2.text):
+            return False
+        return first[:-1] + second in getattr(self, "_document_words", ())
+
     def _fix_offsets(self):
         """
         Post-processing for wrongly seperated words. Function takes full blocks content, searches for 
         issues in parsing, fixes them and writes arrys in place (so that references in both list and paragraph blocks stay the same).
         """
+        # every word as written, to tell how a compound broken at a line end is spelled elsewhere
+        self._document_words = {self._bare_word(word.text)
+                                for block in self.logical_blocks for word in getattr(block, "words", [])}
         for block in self.logical_blocks:
             original_words = list(getattr(block, "words", []))
             removed = []
@@ -3441,8 +3481,11 @@ class PDFMapper:
                 and w1.end_char <= len(text)
                 and text[w1.end_char - 1] == "-"
                 and w2.start_char in (w1.end_char, w1.end_char + 1)
-                and self._is_cross_line_soft_hyphen(w1, w2, in_url=in_url)
+                and (self._is_cross_line_soft_hyphen(w1, w2, in_url=in_url)
+                     or self._is_repeated_hyphen(w1.text, w2.text)
+                     or self._is_hyphenated_compound(w1, w2))
             ):
+                # of a repeated hyphen one stays: the joined word drops the first and keeps the second
                 cross_line_deleted.append(w1.end_char - 1)
                 if w2.start_char == w1.end_char + 1 and w1.end_char < len(text) and text[w1.end_char] == " ":
                     cross_line_deleted.append(w1.end_char)

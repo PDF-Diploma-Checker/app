@@ -120,14 +120,18 @@ SHORT_NAME_DOT_PATTERN = rf'(?<!\w){UPPER_CASE}\.(?!\w)'
 SEPARATOR_PATTERNS = r'(?:\s*(?:,|;|[Aa]nd\b|[Ii]\b|&)\s*)+'
 END_AUTHOR_PATTERNS = r'(?i)\s*(?:et al\.|i inni|i in\.?)\s*'
 ALLCAPS_FULLNAME_RE = re.compile(rf'^({ALLCAPS_SURNAME_PATTERN}(?:\s+{ALLCAPS_SURNAME_PATTERN}){{1,2}})(?=\s*[.,;:])')
+# a suffix after the surname: 'Tidwell Jr. R. S.', 'King III M. L.'
+NAME_SUFFIX = r'(?:,?\s(?:Jr|Sr)\.?(?!\w)|\s(?:II|III|IV)(?!\w))'
+# 'Jr' fits the surname pattern, so 'Tidwell Jr' would be read as a given name and a surname
+NOT_NAME_SUFFIX = r'(?!(?:Jr|Sr)\b)'
 
 AUTHOR_PATTERNS = {
     rf'{SHORT_NAME_PATTERN}(?:[\s-]*{SHORT_NAME_PATTERN})*\s{SURNAME_PATTERN}': 'J. Nowak',
     rf'{SHORT_NAME_DOT_PATTERN}(?:[\s-]*{SHORT_NAME_DOT_PATTERN})*\s{ALLCAPS_SURNAME_PATTERN}': 'J. Nowak',
-    rf'{FULLNAME_PATTERN}(?:\s(?:{FULLNAME_PATTERN}|{SHORT_NAME_PATTERN}))*\s{SURNAME_PATTERN}': 'Jan Nowak',
+    rf'{FULLNAME_PATTERN}(?:\s(?:{FULLNAME_PATTERN}|{SHORT_NAME_PATTERN}))*\s{NOT_NAME_SUFFIX}{SURNAME_PATTERN}': 'Jan Nowak',
     rf'(?:{SURNAME_PATTERN}|{ALLCAPS_SURNAME_PATTERN}),\s{SHORT_NAME_PATTERN}(?:[\s-]*{SHORT_NAME_PATTERN})*\s*': 'Nowak, J.',
     rf'(?:{SURNAME_PATTERN}|{ALLCAPS_SURNAME_PATTERN}),\s{FULLNAME_PATTERN}(?:\s(?:{FULLNAME_PATTERN}|{SHORT_NAME_PATTERN}))*': 'Nowak, Jan',
-    rf'{SURNAME_PATTERN}\s{SHORT_NAME_PATTERN}(?:[\s-]*{SHORT_NAME_PATTERN})*': 'Nowak J.',
+    rf'{SURNAME_PATTERN}{NAME_SUFFIX}?\s{SHORT_NAME_PATTERN}(?:[\s-]*{SHORT_NAME_PATTERN})*': 'Nowak J.',
     rf'{ALLCAPS_SURNAME_PATTERN}\s{SHORT_NAME_DOT_PATTERN}(?:[\s-]*{SHORT_NAME_DOT_PATTERN})*': 'Nowak J.'
 }
 

@@ -1,7 +1,7 @@
 """Locate actually invoked PDF Forms, including graphics-state placement matrices."""
 import logging
 
-import fitz
+import pymupdf as fitz
 from pypdf.generic import ContentStream
 
 logger = logging.getLogger(__name__)

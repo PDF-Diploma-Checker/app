@@ -4,6 +4,8 @@ from .helpers import lemmatization, font_family
 from .proper_check import check_if_proper
 from .typos_final_filter import refine_typos
 from .decision_log import dropped_match
+from .foreign_names import (bibliography_surnames, introduced_abbreviations, is_bibliography_surname,
+                            is_name_with_particle)
 import string
 import logging
 
@@ -18,6 +20,8 @@ def check_exeptions(matches, blocks, proper_names, main_font):
     blocks_to_check = defaultdict(list)
     for match in matches:
         blocks_to_check[match.block_id].append(match)
+    surnames = bibliography_surnames(blocks)
+    abbreviations = introduced_abbreviations(blocks)
     for block in blocks:
         if not block.block.words:
             continue
@@ -58,6 +62,15 @@ def check_exeptions(matches, blocks, proper_names, main_font):
                                 continue
                         except Exception:
                             logger.exception("Failed to check adjacent characters for dash")
+                        if is_name_with_particle(text, match.offset, match.error_length):
+                            dropped_match("foreign name with a particle", match, block)
+                            continue
+                        if is_bibliography_surname(word_clean, surnames):
+                            dropped_match("surname from the bibliography", match, block)
+                            continue
+                        if word_clean in abbreviations:
+                            dropped_match("abbreviation introduced after its name", match, block)
+                            continue
                         lemma = lemmatization(word, block.language)
                         if check_if_proper(block.block, match, proper_names, lemma):
                             dropped_match("proper name in this block", match, block)
