@@ -129,6 +129,50 @@ class FigureBetweenTest(unittest.TestCase):
         paragraph = next(b for b in mapped.logical_blocks if "the best length" in b.content)
         self.assertNotIn("strumentu", paragraph.content)
 
+    def test_the_word_is_joined_after_an_unlabelled_caption_fragment(self):
+        def build(doc):
+            page = doc.new_page()
+            body(page, 700)
+            put(page, 72, 742, "the best length differs between companies, so the values chosen for one to-")
+            put(page, 295, 800, "11")
+            page = doc.new_page()
+            pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 300, 150), False)
+            pix.clear_with(120)
+            pix.set_pixel(0, 0, (0, 0, 0))
+            page.insert_image(fitz.Rect(140, 80, 440, 230), pixmap=pix)
+            put(page, 130, 260, "Rys. 2.1. Sygnaly transakcyjne wynikajace z przeciecia ceny ze srednia")
+            page.insert_text((286, 274), "Sinogram [8]", fontsize=9, fontname="helv")
+            put(page, 72, 310, "mografii komputerowej uses a set of measurements to build the image,")
+            put(page, 72, 331, "which continues across the next line of the same paragraph.")
+
+        mapped = extract(build)
+        paragraph = next(b for b in mapped.logical_blocks if "the best length" in b.content)
+        self.assertIn("chosen for one tomografii komputerowej", paragraph.content)
+        word = next(w for w in paragraph.words if w.text == "tomografii")
+        self.assertEqual(paragraph.content[word.start_char:word.end_char], "tomografii")
+        self.assertEqual([box[0] for box in word.extra_boxes], [word.page_number + 1])
+        self.assertTrue(any("Sinogram [8]" in b.content for b in mapped.logical_blocks))
+        self.assertFalse(any("mografii" in b.content for b in mapped.logical_blocks if b is not paragraph))
+
+
+class PageBreakTest(unittest.TestCase):
+    def test_a_word_is_joined_across_a_page_break_without_a_figure(self):
+        def build(doc):
+            page = doc.new_page()
+            body(page, 700)
+            put(page, 72, 742, "The sequence is created by generowa-")
+            put(page, 295, 800, "11")
+            page = doc.new_page()
+            put(page, 72, 80, "nia output connections, and the paragraph continues.")
+            put(page, 72, 101, "This second line keeps the continuation in body text.")
+
+        mapped = extract(build)
+        paragraph = next(b for b in mapped.logical_blocks if "sequence is created" in b.content)
+        self.assertIn("generowania output connections", paragraph.content)
+        word = next(w for w in paragraph.words if w.text == "generowania")
+        self.assertEqual(paragraph.content[word.start_char:word.end_char], "generowania")
+        self.assertEqual([box[0] for box in word.extra_boxes], [word.page_number + 1])
+
 
 def split_by_source_lines(lines, font="helv"):
     """The broken paragraph, a figure with a caption, source lines given as (x, size, text, gap above), the rest."""
