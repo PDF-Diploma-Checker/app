@@ -106,7 +106,8 @@ class VulkanCardTest(unittest.TestCase):
     def test_gpus_lists_vulkan_cards_when_the_vulkan_library_is_used(self):
         with mock.patch.object(gpu_backend, "current", return_value="vulkan"), \
                 mock.patch.object(gpu_backend, "devices", return_value=[dict(RADEON)]), \
-                mock.patch.object(gpu_check, "nvidia_gpus", side_effect=AssertionError("not asked")):
+                mock.patch.object(gpu_check, "nvidia_gpus", side_effect=AssertionError("not asked")), \
+                mock.patch("common.gpu_counters.vram_used_mb", return_value=None):   # no system counters: Vulkan's number
             self.assertEqual(gpu_check.gpus()[0]["name"], RADEON["name"])
             self.assertEqual(gpu_check.gpu_memory_used_mb(), 300.0)
 
