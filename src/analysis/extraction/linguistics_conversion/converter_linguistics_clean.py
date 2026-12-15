@@ -58,6 +58,7 @@ class LineGeom:
     pitch: float | None
     ends_hyphen: bool
     font_size: float | None = None
+    style: str = ""     # "bold" or "mono" when the whole line is set so
 
 
 class PDFMapper:
@@ -126,7 +127,8 @@ class PDFMapper:
         by side ("(a) ...", "(b) ...") come after the first lines of all of them. Left alone, those second lines are
         glued into one paragraph. Here every sub-caption gets its lines back: a block set smaller than the body text,
         directly under the previous line of the sub-caption and inside its horizontal range, continues that
-        sub-caption. Returns the blocks of the page in which each sub-caption is a single block.
+        sub-caption. The same goes for a "Rys. N" caption that stops in the middle of a sentence (a formula in its
+        first line splits it). Returns the blocks of the page in which each such caption is a single block.
         """
         blocks = list(page.text_blocks)
         body_size = getattr(self, "main_font_size", None)
@@ -152,10 +154,23 @@ class PDFMapper:
             text = self._block_text(block)
             return not (self.IMG_PATTERN.match(text) or self.TAB_PATTERN.match(text) or self.SUBCAPTION_RE.match(text))
 
+        text_width = max((b.bbox[2] - b.bbox[0] for b in blocks), default=0)
+
+        def centred_under(cand, last):
+            """The next line of a centred caption set in the size of the body text."""
+            sizes = [span.size for part in (cand, last) for line in part.lines for span in line.spans]
+            return (
+                bool(sizes) and max(sizes) - min(sizes) < 0.5
+                and abs((cand.bbox[0] + cand.bbox[2]) - (last.bbox[0] + last.bbox[2])) <= 8.0
+                and cand.bbox[2] - cand.bbox[0] < 0.9 * text_width      # not a full line of running text
+                and -3.0 <= cand.bbox[1] - last.bbox[3] <= 6.0
+            )
+
         starts = [
             i for i, b in enumerate(blocks)
-            if getattr(b, "block_type", "text") == "text" and is_small(b) and near_figure(b)
-            and self.SUBCAPTION_RE.match(self._block_text(b))
+            if getattr(b, "block_type", "text") == "text" and near_figure(b)
+            and (self.IMG_PATTERN.match(self._block_text(b))
+                 or (is_small(b) and self.SUBCAPTION_RE.match(self._block_text(b))))
         ]
         if not starts:
             return blocks
@@ -164,17 +179,21 @@ class PDFMapper:
         chains = {i: [i] for i in starts}
         for start in starts:
             last = blocks[start]
+            is_figure_caption = bool(self.IMG_PATTERN.match(self._block_text(blocks[start])))
             progressed = True
             while progressed:
                 progressed = False
+                if is_figure_caption and self._ends_sentence(self._block_text(last)):
+                    break
                 for j, cand in enumerate(blocks):
                     if j in taken or j in chains or getattr(cand, "block_type", "text") != "text":
                         continue
-                    if not (is_small(cand) and is_plain(cand)):
+                    if not is_plain(cand):
                         continue
                     lx0, _, lx1, ly1 = last.bbox
                     cx0, cy0, cx1, _ = cand.bbox
-                    if -3.0 <= cy0 - ly1 <= 6.0 and cx0 >= lx0 - 3.0 and cx1 <= lx1 + 3.0:
+                    inside = is_small(cand) and -3.0 <= cy0 - ly1 <= 6.0 and cx0 >= lx0 - 3.0 and cx1 <= lx1 + 3.0
+                    if inside or (is_figure_caption and centred_under(cand, last)):
                         taken[j] = start
                         chains[start].append(j)
                         last = cand
@@ -395,6 +414,8 @@ class PDFMapper:
 
     def __init__(self):
         # Stan wewnętrzny
+        self.current_page = None
+        self.content_rights = {}
         self.logical_blocks = []
         self.paragraph_buffer = []
         self.list_buffer = []
@@ -462,6 +483,107 @@ class PDFMapper:
         ended_early = self._ended_early(prev_geom, next_first_word_w, content_right)
         ends_punct = prev_text.rstrip().endswith(self.TERMINAL)
         return ended_early and ends_punct
+
+    def _short_line_ends_paragraph(self, full_text, next_text, geom, prev_geom, content_right):
+        """
+        A line that finishes a sentence and leaves room for the next word is the last line of its paragraph, also when
+        the next one has no indent (the same rule as for list items). Not after ":" or ",", after which the text goes
+        on, nor before a lower-case letter (an abbreviation). Captions and the bibliography have rules of their own.
+        """
+        if not self._use_geom() or geom is None or getattr(self, "in_bibliography_section", False):
+            return False
+        previous = full_text.strip()
+        if not previous and self.paragraph_buffer:
+            previous = self.paragraph_buffer[-1]["content"].strip()
+        first_char = next((c for c in next_text if c.isalnum()), "")
+        # code begins with a lower-case letter too
+        if not previous or not first_char or (first_char.islower() and geom.style != "mono"):
+            return False
+        if self.IMG_PATTERN.match(previous) or self.TAB_PATTERN.match(previous):
+            return False
+        # a closing quote or bracket may follow the full stop
+        ends_sentence = previous.rstrip("\"'”’“»)]").endswith((".", "!", "?"))
+        # a bold title or a line of code is a line of its own, with no full stop needed
+        style_change = prev_geom is not None and geom.style != prev_geom.style and (
+            prev_geom.style == "bold" or "mono" in (geom.style, prev_geom.style))
+        spaced = prev_geom is not None and self._is_spaced(geom, prev_geom)
+        if not (ends_sentence or style_change):
+            return False
+
+        if prev_geom is not None:
+            # a fragment of the same printed line (next to a formula) is not a new line; the boxes of two
+            # successive lines may overlap a little (LuaLaTeX, tall fonts)
+            if prev_geom.ends_hyphen or geom.y0 < (prev_geom.y0 + prev_geom.y1) / 2 or (
+                    geom.x0 >= prev_geom.x1 and geom.y0 < prev_geom.y1 - 2):
+                return False
+            # more space than between the lines of a paragraph: the last line may then be a full one
+            if spaced:
+                return True
+            end, right = prev_geom.x1, content_right
+        else:
+            # first line of a page: the previous line is on another page, which may have other margins (two-sided)
+            words = self.paragraph_buffer[-1]["words"] if self.paragraph_buffer else []
+            if not words or words[-1].page_number == self.current_page:
+                return False
+            end, right = words[-1].bbox[2], self.content_rights.get(words[-1].page_number)
+
+        # a line may be a single span, so the width of its first word is estimated from the font size
+        next_word_w = len(next_text.split()[0]) * 0.55 * (geom.font_size or 10.0)
+        return right is not None and right - end > next_word_w + self.SPACE_W + self.EARLY_SLACK
+
+    def _is_spaced(self, geom, prev_geom):
+        """True when the line stands lower under the previous one than the lines of running text on this page do."""
+        pitch = getattr(self, "line_pitches", {}).get(round(geom.font_size or 0))
+        if not pitch:
+            return False
+        step = geom.y0 - prev_geom.y0
+        return step > pitch + max(4.0, 0.35 * (geom.font_size or 10.0))
+
+    @staticmethod
+    def _usual_line_pitches(page):
+        """
+        The line spacing of the running text per font size: the median distance from the top of a long line to the
+        top of the next one of the same size. Footnotes, tables and captions are set tighter and must not count.
+        """
+        lines = sorted(
+            (line.bbox[1], line.bbox[2] - line.bbox[0], round(line.spans[0].size))
+            for block in page.text_blocks for line in block.lines if line.spans
+        )
+        widest = max((width for _, width, _ in lines), default=0)
+        steps = {}
+        for (top, width, size), (next_top, _, next_size) in zip(lines, lines[1:]):
+            if size == next_size and width >= 0.7 * widest and 6.0 < next_top - top < 3 * size:
+                steps.setdefault(size, []).append(next_top - top)
+        return {size: sorted(found)[(len(found) - 1) // 2] for size, found in steps.items() if len(found) >= 2}
+
+    def _line_style(self, spans):
+        """"bold" or "mono" when every span of the line is set so, otherwise empty."""
+        fonts = [(getattr(s, "font", "") or "").lower() for s in spans if s.text.strip()]
+        if not fonts:
+            return ""
+        if all(any(mono in font for mono in self.MONOSPACE_FONTS) or "lmmono" in font or "lmtt" in font
+               for font in fonts):
+            return "mono"
+        if all("bold" in font or "cmbx" in font for font in fonts):
+            return "bold"
+        return ""
+
+    @staticmethod
+    def _is_formula_remnant(line, next_line, x0_margin):
+        """
+        A denominator that PyMuPDF puts into one block with the paragraph under the formula: a few symbols in a math
+        font, set far from the margin, above a line that goes back to it.
+        """
+        spans = [s for s in line.spans if s.text.strip()]
+        return (
+            bool(spans)
+            and all(any(name in (s.font or "").lower() for name in ("math", "cmmi", "cmsy", "cmex", "msbm"))
+                    for s in spans)
+            and sum(len(s.text.strip()) for s in spans) <= 6
+            and line.bbox[0] > x0_margin + 60
+            and next_line.bbox[0] < line.bbox[0] - 60
+            and next_line.bbox[1] >= (line.bbox[1] + line.bbox[3]) / 2
+        )
 
     def _is_item_continuation(
         self,
@@ -898,7 +1020,18 @@ class PDFMapper:
             or self.TAB_PATTERN.match(combined_content.strip())
             or self._is_figure_caption_fragment(combined_words)
         )
-        if block_type == "paragraph" and not is_caption:
+        # a formula left in a paragraph has no widow, bastard or shoemaker; "cmr" is not listed, LaTeX sets text in it
+        math_words = sum(
+            any(name in (w.font or "").lower() for name in ("math", "cmmi", "cmsy", "cmex", "msbm"))
+            for w in combined_words
+        )
+        is_formula = 2 * math_words > len(combined_words)
+        # nor has a listing: its lines end where the code does
+        is_code = bool(combined_words) and all(
+            any(mono in (w.font or "").lower() for mono in (*self.MONOSPACE_FONTS, "lmmono", "lmtt"))
+            for w in combined_words
+        )
+        if block_type == "paragraph" and not is_caption and not is_formula and not is_code:
             is_widow = (
                 is_widow_func(combined_words)
                 if is_widow_func(combined_words) != 0
@@ -1182,6 +1315,7 @@ class PDFMapper:
         prev_geom: LineGeom | None = None,
         content_right: float | None = None,
         block_line_x0s: list[float] | None = None,
+        next_text: str = "",
     ):
         """
         Determines whether the current text line indicates the start of a new paragraph
@@ -1267,6 +1401,10 @@ class PDFMapper:
                     is_new_paragraph = True
                     debug_reason = "koniec elementu listy i nowa linia od marginesu"
 
+        if not is_new_paragraph and self._short_line_ends_paragraph(full_text, next_text, geom, prev_geom, content_right):
+            is_new_paragraph = True
+            debug_reason = "koniec zdania w krótszym wierszu"
+
         if (
             self._use_geom()
             and not is_new_paragraph
@@ -1279,6 +1417,12 @@ class PDFMapper:
                 self._indent_vs_block(geom.x0, block_line_x0s)
                 and self._ended_early(prev_geom, geom.first_word_w, content_right)
                 and finished
+                # the next line of a centred caption is indented and follows a short line as well
+                and not (
+                    (self.IMG_PATTERN.match(full_text.strip()) or self.TAB_PATTERN.match(full_text.strip()))
+                    and not self._ends_sentence(full_text.strip())
+                    and abs((geom.x0 + geom.x1) - (prev_geom.x0 + prev_geom.x1)) <= 8
+                )
             ):
                 is_new_paragraph = True
                 debug_reason = "wcięcie względem bloku oraz przedwczesny koniec linii"
@@ -1689,6 +1833,10 @@ class PDFMapper:
         else:
             content_right = None
 
+        self.current_page = page.number
+        self.content_rights[page.number] = content_right
+        self.line_pitches = self._usual_line_pitches(page)
+
         prev_geom: LineGeom | None = None
         prev_line_text: str = ""
         prev_line_justified: bool = False
@@ -1925,6 +2073,17 @@ class PDFMapper:
 
                 if not tmp_line_text:
                     continue
+                if line_idx == 0 and len(block.lines) > 1 and self._is_formula_remnant(line, block.lines[1], x0_margin):
+                    new_doc.floating_elements.page_artifacts.append(
+                        PageArtifact(
+                            artifact_id=f"math_{block.block_id}_l{line_idx}",
+                            type="math_1",
+                            page_number=page.number,
+                            text=tmp_line_text,
+                            bbox=list(line.bbox),
+                        )
+                    )
+                    continue
                 tmp_line_text_sp = " ".join(
                     s.text.strip() for s in line.spans if s.text.strip()
                 )
@@ -1974,6 +2133,14 @@ class PDFMapper:
                     continue
 
                 line_type, _ = self._classify_block_content(tmp_line_text_sp, current_marker)
+                # "... w rozdziale / 3. Omówiono ...": the full line above breaks off in mid sentence and goes on
+                # here at the same margin, so the number belongs to the sentence and starts no list
+                if (line_type == "list" and not self.list_buffer and prev_geom is not None and line.spans
+                        and re.match(r"\d+[.)]\s", tmp_line_text_sp)
+                        and full_text.strip() and not full_text.strip().endswith((".", "!", "?", ":", ";", ","))
+                        and line.spans[0].bbox[0] <= prev_geom.x0 + 3
+                        and not self._ended_early(prev_geom, prev_geom.first_word_w, content_right)):
+                    line_type = "paragraph"
 
                 if (line_type == "list" and full_text.strip()
                         and not self._is_repeated_hyphen(full_text, tmp_line_text_sp)):
@@ -2083,6 +2250,7 @@ class PDFMapper:
                     pitch=pitch,
                     ends_hyphen=bool(tmp_line_text.endswith("-") or tmp_line_text.endswith("–")),
                     font_size=first_valid_span.size if first_valid_span else None,
+                    style=self._line_style(line.spans),
                 )
 
                 # Detekcja nowego akapitu
@@ -2097,6 +2265,7 @@ class PDFMapper:
                     prev_geom=prev_geom,
                     content_right=content_right,
                     block_line_x0s=block_line_x0s,
+                    next_text=tmp_line_text_sp,
                 )
                 source_break = self._source_line_break(
                     full_text, tmp_line_text, geom.font_size, line_x0, x0_margin)
