@@ -141,6 +141,10 @@ PL = {
         "pdf_filter": "Pliki PDF (*.pdf)",
         "json_filter": "Pliki JSON (*.json)",
     },
+    "theme": {
+        "to_dark": "Włącz tryb ciemny",
+        "to_light": "Włącz tryb jasny",
+    },
     "lang_switch": {
         "tooltip": "Zmień język interfejsu (PL / EN)",
     },
@@ -181,6 +185,7 @@ PL = {
         "open_file": "Otwórz plik PDF…",
         "settings": "Ustawienia",
         "language": "Przełącz język (PL / EN)",
+        "theme": "Przełącz tryb jasny / ciemny",
         "back": "Wróć do listy dokumentów",
         "zoom_in": "Powiększ",
         "zoom_out": "Pomniejsz",
@@ -1024,6 +1029,10 @@ EN = {
         "pdf_filter": "PDF Files (*.pdf)",
         "json_filter": "JSON Files (*.json)",
     },
+    "theme": {
+        "to_dark": "Switch to dark mode",
+        "to_light": "Switch to light mode",
+    },
     "lang_switch": {
         "tooltip": "Change interface language (PL / EN)",
     },
@@ -1064,6 +1073,7 @@ EN = {
         "open_file": "Open a PDF…",
         "settings": "Settings",
         "language": "Switch language (PL / EN)",
+        "theme": "Switch light / dark mode",
         "back": "Back to documents",
         "zoom_in": "Zoom in",
         "zoom_out": "Zoom out",

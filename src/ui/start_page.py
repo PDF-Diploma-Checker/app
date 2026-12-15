@@ -15,6 +15,7 @@ from common.version import APP_VERSION
 from . import icons, motion, styles
 from .i18n import language_signals, t
 from .language_switch import LanguageSwitch
+from .theme_switch import ThemeSwitch
 from .settings import SettingsDialog
 from .update_banner import UpdateBanner
 
@@ -303,6 +304,9 @@ class StartPage(QWidget):
 
         self.lang_switch = LanguageSwitch()
         bar.addWidget(self.lang_switch)
+        bar.addSpacing(6)
+        self.theme_switch = ThemeSwitch()
+        bar.addWidget(self.theme_switch)
         bar.addSpacing(6)
 
         self.settings_btn = QPushButton()

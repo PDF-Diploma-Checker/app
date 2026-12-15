@@ -7,6 +7,8 @@ from PySide6.QtCore import QByteArray, QRectF, Qt
 from PySide6.QtGui import QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
+from . import theme
+
 _PATHS = {
     "search": '<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
     "help": '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.6.3-1 .8-1 1.5v.5M12 17v.1"/>',
@@ -36,6 +38,8 @@ _PATHS = {
     "trash": '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
     "sort": '<path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/>',
     "folder": '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    "moon": '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.8 6.8 0 0 0 10.5 10.5z"/>',
     "logo": '<polyline points="5 12.5 10 17.5 19 7.5"/>',
 }
 
@@ -65,7 +69,9 @@ STROKE = 2.0      # one line weight for every icon, so neighbouring icons look l
 
 
 def pixmap(name, color="#6B7280", size=16, stroke=STROKE):
-    """Render the named icon to a crisp pixmap of `size` logical pixels."""
+    """Render the named icon to a crisp pixmap of `size` logical pixels. Colours are the light ones; the dark theme
+    translates them here."""
+    color = theme.text(color)
     if 1.5 <= stroke <= 2.6:        # 1.8, 2.25, 2.5 ... were chosen one by one; one weight keeps the set consistent
         stroke = STROKE
     ratio = _dpr()
@@ -86,11 +92,20 @@ def icon(name, color="#6B7280", size=16, stroke=STROKE, disabled="#C4C9D2"):
     ic = QIcon()
     ic.addPixmap(pixmap(name, color, size, stroke), QIcon.Normal)
     ic.addPixmap(pixmap(name, disabled, size, stroke), QIcon.Disabled)
+    _RECIPES[ic.cacheKey()] = (name, color, size, stroke, disabled)
     return ic
+
+
+_RECIPES = {}          # QIcon.cacheKey() -> the arguments of icon(), so the theme can draw the icon again
+
+
+def recipe_of(ic):
+    return _RECIPES.get(ic.cacheKey())
 
 
 def png_path(name, color, size=12, stroke=3.0):
     """Write the icon to a cached PNG and return its path, for QSS `image: url(...)` rules."""
+    color = theme.text(color)
     folder = os.path.join(tempfile.gettempdir(), "DiplomaChecker_icons")
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"{name}_{color.lstrip('#')}_{size}.png")
