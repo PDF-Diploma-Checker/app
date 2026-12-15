@@ -5,11 +5,15 @@ Widget-specific sheets use object-name selectors where a plain QSS rule would ca
 into child widgets. Qt has no box-shadow or CSS variables, so tokens are substituted
 into the sheets below with string.Template."""
 
+import sys
 from string import Template
 
-from . import theme
-
-theme.install()          # before any widget sets a style sheet: they all go through the theme
+# The window version imports Qt before this module; the theme has to be installed then, before any widget sets a style
+# sheet (they all go through it). The terminal version uses only the tokens here (ui/report_pdf.py) and must not load
+# Qt, so the theme, which needs Qt, is left out there.
+if "PySide6.QtWidgets" in sys.modules:
+    from . import theme
+    theme.install()
 
 # ----------------------------------------------------------------- tokens
 BG = "#F8FAFC"
@@ -132,6 +136,7 @@ def _load_bundled_fonts():
 def _palette():
     """Fixed colours for everything the stylesheet does not colour itself (dialog backgrounds, plain labels, check
     boxes, ...), so the system theme cannot turn parts of the UI dark or light by itself."""
+    from . import theme
     from PySide6.QtGui import QColor, QPalette
 
     palette = QPalette()
@@ -153,6 +158,7 @@ def _palette():
 
 def apply_global_style(app):
     """Call once after creating QApplication (before showing any window)."""
+    from . import theme
     app.setStyle("Fusion")
     hints = app.styleHints()
     if hasattr(hints, "setColorScheme"):          # Qt 6.8+: do not follow the system dark/light setting
