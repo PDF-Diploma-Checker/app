@@ -6,7 +6,7 @@ from pathlib import Path
 import language_tool_python
 from .linguistics_types import Error_type
 from analysis.extraction.linguistics_conversion.schema import *
-from .helpers import get_match_info, morf, spell, nlp_pl, WHITELIST_ONLY_WORDS
+from .helpers import get_match_info, morf, spell, nlp_pl, is_math_font, WHITELIST_ONLY_WORDS
 from .decision_log import dropped
 import re
 import string
@@ -251,6 +251,11 @@ def language_tool_analisys(blocks):
                     dropped("index entry", m.category, m.rule_id, contents, m.offset, m.error_length, block)
                     continue
 
+                if m.rule_id == "SPACJA_ZNAK_ROWNOSCI" and is_in_formula(
+                        contents, m.offset, m.error_length, [w for w in block.block.words if w.word_index in word_idxs]):
+                    dropped("spacing inside a formula", m.category, m.rule_id, contents, m.offset, m.error_length, block)
+                    continue
+
                 errors.append(Error_type(
                     content=contents[m.offset:m.offset + m.error_length],
                     category=m.category,
@@ -390,6 +395,13 @@ def removed_enumeration_comma(contents, offset, length, replacements):
             if is_enumeration_comma(contents, offset + i):
                 return True
     return False
+
+def is_in_formula(contents, offset, length, words):
+    '''Checks if a LanguageTool match belongs to a formula: a word of it is set in a math font, or math letters
+    (𝑙, 𝜆) stand in the match or right before it.'''
+    if any(is_math_font(word.font or "") for word in words):
+        return True
+    return any("\U0001D400" <= char <= "\U0001D7FF" for char in contents[max(0, offset - 3):offset + length])
 
 def is_noop_suggestion(matched_text, replacements):
     '''True when LanguageTool gives suggestions, but every one is identical to the text already written
