@@ -109,10 +109,22 @@ function Build-Variant($name) {
             throw "ggml-cuda.dll nie ma kodu dla popularnych kart. Usun .venv-build-gpu, wykonaj 'uv cache clean llama-cpp-python' i uruchom ponownie."
         }
         Copy-CudaRuntime $llamaLib
+        # the same llama.cpp once more with Vulkan, for AMD, Intel and other cards (needs the Vulkan SDK: glslc)
+        if (Get-Command glslc -ErrorAction SilentlyContinue) {
+            Run $python @("tools/add_vulkan_llama.py", $cpuFlags)
+        } elseif ($env:REQUIRE_VULKAN) {
+            throw "Brak glslc (Vulkan SDK): wariant gpu nie bedzie dzialal na kartach AMD i Intel."
+        } else {
+            Write-Warning "Brak glslc (Vulkan SDK) - build bez obslugi kart AMD i Intel (tylko NVIDIA)."
+        }
     }
 
     Run $python @("tools/check_imports.py")
     Run $python @("-m", "PyInstaller", "--noconfirm", "--distpath", "dist\$name", "--workpath", "build\$name", $spec)
+
+    if ($envName -eq "gpu" -and $env:REQUIRE_VULKAN -and -not (Get-ChildItem -Path "dist\$name\$app" -Recurse -Filter "ggml-vulkan.dll" | Where-Object { $_.DirectoryName -like "*lib_vulkan" })) {
+        throw "Build gpu nie zawiera kopii llama.cpp z Vulkanem (llama_cpp\lib_vulkan)."
+    }
 
     if (Test-Path smoke_test.log) { Remove-Item smoke_test.log }
     $env:QT_QPA_PLATFORM = "offscreen"

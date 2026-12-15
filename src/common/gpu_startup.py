@@ -53,14 +53,18 @@ def find_issues(facts, cfg):
     issues = []
 
     nvidia = facts.get("nvidia")
+    card = nvidia or facts.get("vulkan_gpu")
     free_vram = 0.0
+    if card:
+        free_vram = max(float(card["vram_gb"]) - float(card.get("used_mb", 0.0)) / 1024.0, 0.0)
     if nvidia:
         cuda = gpu_check._parse_cuda_version(facts.get("driver_cuda") or "")
         if cuda is not None and cuda < gpu_check.MIN_DRIVER_CUDA:
             issues.append(Issue("driver", {
                 "driver": nvidia["driver"], "cuda": facts["driver_cuda"], "needed": "{}.{}".format(*gpu_check.MIN_DRIVER_CUDA),
             }))
-        free_vram = max(float(nvidia["vram_gb"]) - float(nvidia.get("used_mb", 0.0)) / 1024.0, 0.0)
+    elif card:
+        pass                                    # a card of another maker, through Vulkan: no driver version to check
     elif facts.get("other_gpus"):
         issues.append(Issue("gpu_other", {"name": "; ".join(facts["other_gpus"])}))
     else:
@@ -70,7 +74,7 @@ def find_issues(facts, cfg):
         issues.append(Issue("gpu_build", {"cmd": setup_command()}))
 
     profile = facts.get("profile", "full")
-    if nvidia and gpu_check.is_weak_gpu(free_vram, profile):
+    if card and gpu_check.is_weak_gpu(free_vram, profile):
         layers = gpu_check.recommend_gpu_layers(free_vram, profile)
         needed = gpu_check.LIGHT_GOOD_VRAM_GB if profile == "light" else gpu_check.GOOD_VRAM_GB
         issues.append(Issue("vram" if layers else "vram_tiny", {

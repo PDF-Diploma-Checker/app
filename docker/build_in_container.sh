@@ -30,6 +30,7 @@ PY
   chmod +x "$SCRIPT"
   trap 'rm -f .build_linux_ci.sh' EXIT
   export LD_LIBRARY_PATH="/usr/local/cuda/lib64/stubs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"   # see the Dockerfile
+  export REQUIRE_VULKAN=1     # the release gpu build must work on AMD and Intel cards too
 fi
 
 "$SCRIPT" "$VARIANT"
@@ -38,6 +39,12 @@ PY=".venv-build-$ENV_VARIANT/bin/python"
 if [ "$ENV_VARIANT" = "gpu" ]; then
   LIB="$("$PY" -c 'import llama_cpp, os; print(os.path.join(os.path.dirname(llama_cpp.__file__), "lib"))')"
   "$PY" tools/check_cuda_archs.py "$LIB/libggml-cuda.so"
+  # the Vulkan copy for AMD, Intel and other cards (build_linux.sh adds it before PyInstaller)
+  find "dist/$VARIANT" -path '*llama_cpp/lib_vulkan/libggml-vulkan.so' | grep -q . \
+    || { echo "The gpu build has no Vulkan copy of llama.cpp (llama_cpp/lib_vulkan)."; exit 1; }
+fi
+if find "dist/$VARIANT" -name 'libvulkan.so*' | grep -q .; then
+  echo "The build contains libvulkan.so (the SDK's loader): the loader of the user's graphics driver must be used."; exit 1
 fi
 
 if find "dist/$VARIANT" -name 'libcuda.so*' | grep -q .; then

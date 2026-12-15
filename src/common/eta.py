@@ -124,7 +124,7 @@ def doc_facts(pdf_path):
 
 def hardware_info():
     """Slow (external commands, loads llama.cpp): run it off the UI thread. Used by machine_from_config()."""
-    gpus = gpu_check.nvidia_gpus()
+    gpus = gpu_check.gpus()
     return {
         "threads": os.cpu_count() or 4,
         "ram_gb": gpu_check.total_ram_gb(),

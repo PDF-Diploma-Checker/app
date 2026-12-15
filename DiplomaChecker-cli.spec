@@ -81,6 +81,9 @@ a = Analysis(
     # downloads kilobytes and tools/patch_code.py can change a finished build. Only the libraries stay inside.
     module_collection_mode={"ui": "py", "common": "py", "analysis": "py", "app": "py"},
 )
+# the Vulkan loader belongs to the graphics driver of the user's computer: a copy from the build machine (the Vulkan SDK)
+# could be older than the driver or miss its configuration. llama_cpp/lib_vulkan finds the system's loader at run time.
+a.binaries = [b for b in a.binaries if not os.path.basename(b[0]).lower().startswith(("libvulkan.so", "vulkan-1."))]
 pyz = PYZ(a.pure)
 
 exe = EXE(
