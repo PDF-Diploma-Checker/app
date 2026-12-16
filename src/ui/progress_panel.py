@@ -266,10 +266,10 @@ class ResourcePanel(QWidget):
         if not has_gpu:
             return
         self.gpu_load.set(f"{gpu['util']:.0f}%", gpu["util"])
-        used, total = gpu["mem_used_mb"] / 1024, gpu["mem_total_mb"] / 1024
+        used, total = gpu["mem_used_mb"] / 1024, (gpu.get("mem_total_mb") or 0) / 1024
         share = 100 * used / total if total else 0
-        self.gpu_mem.set(t("analysis.res_vram_value", used=f"{used:.1f}", total=f"{total:.1f}"), share,
-                         styles.DANGER_DOT if share >= 95 else styles.PRIMARY)
+        self.gpu_mem.set(t("analysis.res_vram_value", used=f"{used:.1f}", total=f"{total:.1f}" if total else "?"),
+                         share, styles.DANGER_DOT if share >= 95 else styles.PRIMARY)
         self._explain_unbalanced_load(gpu["util"], cpu)
         temp = gpu.get("temp")
         badge = self.gpu_card.badge

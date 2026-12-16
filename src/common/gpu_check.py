@@ -112,6 +112,13 @@ def gpus():
 
 def gpu_memory_used_mb():
     """Memory in use on the biggest card in MB, or None when it cannot be read."""
+    if gpu_backend.current() == "vulkan":
+        # the Vulkan library's own number is no use here: the AMD driver on Windows reports the whole memory as free
+        # even with a model loaded, so read what the system says
+        from common import gpu_counters
+        used = gpu_counters.vram_used_mb()
+        if used is not None:
+            return used
     found = gpus()
     return found[0]["used_mb"] if found else None
 
