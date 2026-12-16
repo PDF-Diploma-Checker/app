@@ -22,6 +22,90 @@ class VariantTest(unittest.TestCase):
     def test_no_card_means_cpu(self):
         self.assertEqual(core.recommended_variant([]), "cpu")
 
+    def test_an_amd_or_intel_card_means_gpu(self):
+        with mock.patch.object(core.gpu_check, "nvidia_gpus", return_value=[]), \
+                mock.patch.object(core, "other_gpus", return_value=[{"name": "AMD Radeon RX 7800 XT", "vram_gb": 16.0,
+                                                                      "integrated": False}]):
+            self.assertEqual(core.recommended_variant(core.detect_gpus()), "gpu")
+
+
+class OtherGpuTest(unittest.TestCase):
+    def test_a_card_with_its_own_memory_counts(self):
+        self.assertTrue(core.counts_as_gpu({"name": "AMD Radeon RX 6600", "vram_gb": 8.0, "integrated": False}))
+        self.assertTrue(core.counts_as_gpu({"name": "Intel Arc A380", "vram_gb": 6.0, "integrated": False}))
+
+    def test_integrated_graphics_do_not_count(self):
+        self.assertFalse(core.counts_as_gpu({"name": "Intel UHD Graphics 770", "vram_gb": 0.125, "integrated": False}))
+        self.assertFalse(core.counts_as_gpu({"name": "AMD Radeon 780M", "vram_gb": 2.0, "integrated": False}))
+        self.assertFalse(core.counts_as_gpu({"name": "Intel Iris Xe", "vram_gb": None, "integrated": True}))
+
+    def test_a_dedicated_card_with_unknown_memory_counts(self):
+        self.assertTrue(core.counts_as_gpu({"name": "Intel Arc A770", "vram_gb": None, "integrated": False}))
+
+    def test_nvidia_comes_first_then_the_biggest(self):
+        cards = [{"name": "Intel Arc A770", "vram_gb": None, "integrated": False},
+                 {"name": "AMD RX 7600", "vram_gb": 8.0, "integrated": False},
+                 {"name": "Intel UHD", "vram_gb": 0.125, "integrated": False}]
+        with mock.patch.object(core.gpu_check, "nvidia_gpus", return_value=[{"name": "RTX 3060", "vram_gb": 12.0}]), \
+                mock.patch.object(core.sys, "platform", "win32"), \
+                mock.patch.object(core, "parse_windows_cards", return_value=cards), \
+                mock.patch.object(core.system_info, "_run", return_value=""):
+            self.assertEqual([g["name"] for g in core.detect_gpus()], ["RTX 3060", "AMD RX 7600", "Intel Arc A770"])
+
+    def test_a_failing_probe_means_no_card(self):
+        with mock.patch.object(core.sys, "platform", "linux"), \
+                mock.patch.object(core, "linux_cards", side_effect=OSError("boom")):
+            self.assertEqual(core.other_gpus(), [])
+
+    def test_windows_memory_comes_from_the_registry(self):
+        out = "\n".join([
+            "C|PCI\\VEN_1002&DEV_747E&SUBSYS_12345678&REV_C8\\6&1|AMD Radeon RX 7800 XT|4293918720",
+            "C|PCI\\VEN_8086&DEV_A780&SUBSYS_0&REV_04\\3&1|Intel(R) UHD Graphics 770|134217728",
+            "C|PCI\\VEN_10DE&DEV_2803&SUBSYS_0\\4&1|NVIDIA GeForce RTX 4060 Ti|4293918720",
+            "C|ROOT\\DISPLAY\\0000|Microsoft Basic Display Adapter|",
+            "R|pci\\ven_1002&dev_747e|17163091968",
+            "R|pci\\ven_8086&dev_a780|",
+            "R||",
+        ])
+        cards = core.parse_windows_cards(out)
+        self.assertEqual([c["name"] for c in cards], ["AMD Radeon RX 7800 XT", "Intel(R) UHD Graphics 770"])
+        self.assertAlmostEqual(cards[0]["vram_gb"], 15.98, places=2)       # qwMemorySize, not the 4 GB AdapterRAM
+        self.assertAlmostEqual(cards[1]["vram_gb"], 0.125)                  # no registry size: AdapterRAM
+        self.assertEqual([c["name"] for c in cards if core.counts_as_gpu(c)], ["AMD Radeon RX 7800 XT"])
+
+    def test_nothing_from_windows(self):
+        self.assertEqual(core.parse_windows_cards(None), [])
+
+    def test_linux_cards_from_sysfs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pci = root / "devices"
+
+            def card(index, slot, vendor, vram=None):
+                device = pci / slot
+                device.mkdir(parents=True)
+                (device / "vendor").write_text(vendor + "\n")
+                if vram is not None:
+                    (device / "mem_info_vram_total").write_text(f"{vram}\n")
+                (root / "drm" / f"card{index}").mkdir(parents=True)
+                (root / "drm" / f"card{index}" / "device").symlink_to(device)
+
+            card(0, "0000:00:02.0", "0x8086")                       # the processor's own graphics
+            card(1, "0000:03:00.0", "0x1002", 16 * 1024 ** 3)       # Radeon on amdgpu
+            card(2, "0000:04:00.0", "0x8086")                       # Arc on i915: no memory size
+            card(3, "0000:01:00.0", "0x10de")                       # NVIDIA: nvidia-smi tells about it
+            (root / "drm" / "card1-DP-1").mkdir()                   # a connector, not a card
+            lspci = '0000:03:00.0 "VGA compatible controller" "Advanced Micro Devices, Inc. [AMD/ATI]" ' \
+                    '"Navi 32 [Radeon RX 7700 XT / 7800 XT]" -rc8 "Sapphire" "Device 2426"\n'
+            with mock.patch.object(core.system_info, "_run", return_value=lspci):
+                cards = core.linux_cards(root / "drm")
+        self.assertEqual(cards, [
+            {"name": "Intel GPU", "vram_gb": None, "integrated": True},
+            {"name": "AMD Navi 32 [Radeon RX 7700 XT / 7800 XT]", "vram_gb": 16.0, "integrated": False},
+            {"name": "Intel GPU", "vram_gb": None, "integrated": False},
+        ])
+        self.assertEqual([core.counts_as_gpu(c) for c in cards], [False, True, True])
+
     def test_sizes_add_up_the_parts_of_an_archive(self):
         assets = [
             {"name": "DiplomaChecker-linux-gpu.manifest.json", "size": 5},
@@ -148,3 +232,25 @@ class ShortcutTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+try:
+    import installer
+except ImportError:                     # no tkinter
+    installer = None
+
+
+@unittest.skipIf(installer is None, "tkinter is not installed")
+class GpuTextTest(unittest.TestCase):
+    def test_the_memory_is_left_out_when_unknown(self):
+        texts = installer._TEXTS["en"]
+        self.assertEqual(installer.gpu_text(texts, {"name": "AMD Radeon RX 7800 XT", "vram_gb": 16.0}),
+                         "Found AMD Radeon RX 7800 XT (16 GB). We recommend the GPU version.")
+        self.assertEqual(installer.gpu_text(texts, {"name": "Intel Arc A770", "vram_gb": None}),
+                         "Found Intel Arc A770. We recommend the GPU version.")
+
+    def test_both_languages_name_all_three_firms(self):
+        for language in ("pl", "en"):
+            for key in ("gpu_none", "gpu_desc"):
+                for firm in ("NVIDIA", "AMD", "Intel"):
+                    self.assertIn(firm, installer._TEXTS[language][key])
