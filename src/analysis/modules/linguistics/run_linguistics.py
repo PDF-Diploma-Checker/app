@@ -12,6 +12,7 @@ from analysis.modules.linguistics.decision_log import report_sources, dropped_ma
 from analysis.extraction.main_extractor import extractPDF
 from analysis.modules.linguistics.bibliography_check import check_bibliography
 from analysis.extraction.linguistics_conversion.converter_linguistics_clean import PDFMapper
+from analysis.modules.redaction.redaction_validator import in_areas, keywords_areas
 import json
 from common.path import resource_path
 from common.cancellation import check_cancelled
@@ -59,6 +60,22 @@ def keep_only_bibliography_check_in_bibliography(sources, blocks):
                     dropped_match(f"in the bibliography (only bibliography_check is shown there, source={source})", match, bibliography[match.block_id])
             source_matches = [m for m in source_matches if m.block_id not in bibliography]
         filtered.append((source, source_matches))
+    return filtered
+
+def drop_findings_in_keywords(sources, blocks, areas):
+    '''No findings in the keywords and OECD fields of an abstract, the areas are the same as in the redaction module.
+    A finding that begins before them is kept.'''
+    blocks_by_id = {b.block.block_id: b for b in blocks}
+    filtered = []
+    for source, source_matches in sources:
+        kept = []
+        for match in source_matches:
+            first_page = [c for c in match.error_coordinate if c["page"] == match.error_coordinate[0]["page"]]
+            if first_page and all(in_areas(c["page"], c["coordinates"], areas) for c in first_page):
+                dropped_match(f"in the keywords or OECD fields of an abstract (source={source})", match, blocks_by_id.get(match.block_id))
+            else:
+                kept.append(match)
+        filtered.append((source, kept))
     return filtered
 
 def run_linguistics(raw_blocks, config_path=None, cancel_token=None):
@@ -120,6 +137,7 @@ def run_linguistics(raw_blocks, config_path=None, cancel_token=None):
                ("abbreviation_check", abbreviation_matches), ("bibliography_check", bib_matches),
                ("first_definition", italic_matches)]
     sources = keep_only_bibliography_check_in_bibliography(sources, blocks)
+    sources = drop_findings_in_keywords(sources, blocks, keywords_areas(raw_blocks.logical_blocks))
     matches =[match for _, source_matches in sources for match in source_matches]
     before_image_filter = len(matches)
     matches = remove_errors_inside_images(matches, raw_blocks)

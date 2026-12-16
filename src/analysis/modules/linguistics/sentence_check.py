@@ -136,9 +136,9 @@ def sentence_check(blocks, chapter_nums, check_first_person=True, acronyms_with_
     for block in blocks:
         on_abstract_page = bool(block_pages(block) & abstract_pages)
         if block.block.type != "paragraph":
-            #nagłówek OECD wyekstrahowany jako osobny blok (np. nagłówek) - lista dziedzin jest w następnym akapicie
-            if oecd_headings(block.contents or "", on_abstract_page):
-                skip_oecd_list = True
+            #nagłówek OECD wyekstrahowany jako osobny blok - lista dziedzin jest w akapicie zaraz pod nim;
+            #blok innego typu (np. keywords) ma listę w sobie, więc następny akapit to już zwykły tekst
+            skip_oecd_list = block.block.type == "heading" and bool(oecd_headings(block.contents or "", on_abstract_page))
             continue
         if block.block.type == "paragraph":
             if block.language == 'pl':
