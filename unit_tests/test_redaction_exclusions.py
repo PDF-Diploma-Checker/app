@@ -67,5 +67,31 @@ class ExclusionAreasTest(unittest.TestCase):
         self.assertEqual(sorted(left), ["bastard", "orphan", "shoemaker", "widow"])
 
 
+class TitlePageTest(unittest.TestCase):
+    """remove_errors_from_title_page: page 0 always, pages 1 and 2 only when a declaration of authorship is there."""
+
+    def _left(self, texts, errors):
+        pages = [NS(number=i, text_blocks=[NS(lines=[NS(spans=[NS(text=text)])])]) for i, text in enumerate(texts)]
+        validator = RedactionValidator(document_data=NS(pages=pages), document_data_linguistics=None)
+        validator.errors = [NS(page_number=page, bounding_box=box) for page, box in errors]
+        validator.remove_errors_from_title_page()
+        return [e.page_number for e in validator.errors]
+
+    def test_declaration_on_the_first_three_pages(self):
+        box = (100.0, 200.0, 140.0, 212.0)
+        errors = [(page, box) for page in range(5)]
+        self.assertEqual(self._left(["Praca", "Tekst", "Tekst", "Tekst", "Tekst"], errors), [1, 2, 3, 4])
+        self.assertEqual(self._left(["Praca", "OŚWIADCZENIE", "Tekst", "Tekst", "Tekst"], errors), [2, 3, 4])
+        self.assertEqual(self._left(["Title", "", "DECLARATION", "Text", "Text"], errors), [1, 3, 4])
+        self.assertEqual(self._left(["Praca", "Tekst", "Tekst", "OŚWIADCZENIE", "Tekst"], errors), [1, 2, 3, 4])
+
+    def test_other_words_are_no_declaration(self):
+        self.assertEqual(self._left(["Praca", "DOŚWIADCZENIE", "Oświadczenie 39"], [(1, (1, 1, 2, 2)), (2, (1, 1, 2, 2))]), [1, 2])
+
+    def test_findings_about_the_whole_thesis_stay(self):
+        """"No table of contents" is put on page 1 with an empty box."""
+        self.assertEqual(self._left(["Praca", "OŚWIADCZENIE"], [(1, (0, 0, 0, 0)), (1, (1, 1, 2, 2)), (None, (0, 0, 0, 0))]), [1, None])
+
+
 if __name__ == "__main__":
     unittest.main()

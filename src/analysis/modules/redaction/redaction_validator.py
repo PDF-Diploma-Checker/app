@@ -537,8 +537,16 @@ class RedactionValidator:
         self.errors = _errors_outside(self.errors, areas, "in the keywords or OECD fields of an abstract")
 
     def remove_errors_from_title_page(self):
+        """No findings on the title page and on a declaration of authorship on pages first pages"""
+        declaration_pages = set()
+        for page in self.document_data.pages[:3]:
+            text = " ".join(span.text for block in page.text_blocks for line in block.lines for span in line.spans)
+            if re.search(r"\b(OŚWIADCZENIE|DECLARATION)\b", text):
+                declaration_pages.add(page.number)
+
         for error in self.errors[:]:
-            if error.page_number == 0:
+            on_declaration = error.page_number in declaration_pages and error.bounding_box != (0, 0, 0, 0)
+            if error.page_number == 0 or on_declaration:
                 self.errors.remove(error)
 
     def remove_errors_from_toc_tof_tot(self):
