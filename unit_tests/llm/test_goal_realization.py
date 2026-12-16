@@ -6,7 +6,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-from analysis.modules.llm import goal_realization as gr  # noqa: E402
+try:
+    from analysis.modules.llm import goal_realization as gr  # noqa: E402
+except ImportError as e:  # the base variant has no AI libraries
+    raise unittest.SkipTest(f"AI libraries are not available: {e}")
 
 
 class SameSubjectTest(unittest.TestCase):
