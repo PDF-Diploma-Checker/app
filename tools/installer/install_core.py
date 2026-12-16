@@ -8,13 +8,14 @@ models, logs and anything else in the folder stay.
 import locale
 import logging
 import os
+import shlex
 import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-from common import delta, gpu_check, update_check, updater
+from common import delta, gpu_check, system_info, update_check, updater
 from common.update_errors import UpdateCancelled, UpdateError
 
 logger = logging.getLogger(__name__)
@@ -47,12 +48,128 @@ def latest_release():
 
 
 def recommended_variant(gpus):
-    """GPU with an NVIDIA card. A small card too: the part of the model that does not fit stays on the processor."""
-    return "gpu" if any(gpu["vram_gb"] > 0 for gpu in gpus) else "cpu"
+    """GPU with any card that detect_gpus() kept. A small card too: the part of the model that does not fit stays on
+    the processor."""
+    return "gpu" if gpus else "cpu"
+
+
+# The GPU build runs NVIDIA cards through CUDA and AMD and Intel cards through Vulkan (src/common/gpu_backend.py). The
+# installer has no llama.cpp, so it asks the system about the cards itself.
+_VENDORS = {"0x1002": "AMD", "0x8086": "Intel"}         # PCI vendor IDs; NVIDIA (0x10de) comes from nvidia-smi
+_INTEL_INTEGRATED_SLOT = "0000:00:02.0"                 # where Intel always puts the graphics built into its processors
+_DISPLAY_CLASS = r"HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+_WINDOWS_CARDS_SCRIPT = (
+    "Get-CimInstance Win32_VideoController | ForEach-Object { 'C|' + $_.PNPDeviceID + '|' + $_.Name + '|' "
+    "+ $_.AdapterRAM };"
+    f"Get-ItemProperty '{_DISPLAY_CLASS}\\0*' -ErrorAction SilentlyContinue | ForEach-Object {{"
+    "$m=$_.'HardwareInformation.qwMemorySize'; if ($m -eq $null) { $m=$_.'HardwareInformation.MemorySize' };"
+    "if ($m -is [byte[]]) { $m=[BitConverter]::ToUInt32($m, 0) }; 'R|' + $_.MatchingDeviceId + '|' + $m }"
+)
+
+
+def counts_as_gpu(card):
+    """Whether the GPU build is worth it for an AMD or Intel card: {'name', 'vram_gb', 'integrated'}.
+
+    Unlike NVIDIA, both firms also make graphics built into the processor. Those have no memory of their own, only a
+    small slice of the RAM (Intel 128 MB, AMD 0.5-2 GB), and the model would not run faster on them. So a card counts
+    when its own memory is big enough for the app to put at least part of the small model on it, the same limit the
+    app uses when it starts. An Intel card whose memory the system does not tell (Arc on the Linux i915 driver) counts
+    when it is not the processor's own graphics."""
+    if card.get("integrated"):
+        return False
+    vram = card.get("vram_gb")
+    if vram is None:
+        return True
+    return gpu_check.recommend_gpu_layers(vram, "light") != 0
+
+
+def _read(path):
+    try:
+        return Path(path).read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def _lspci_names():
+    """{'0000:03:00.0': 'Navi 21 [Radeon RX 6800/6800 XT / 6900 XT]'} from `lspci -D -mm`; {} without lspci."""
+    names = {}
+    for line in (system_info._run(["lspci", "-D", "-mm"]) or "").splitlines():
+        try:
+            fields = shlex.split(line)
+        except ValueError:
+            continue
+        if len(fields) >= 4:
+            names[fields[0]] = fields[3]
+    return names
+
+
+def linux_cards(drm="/sys/class/drm"):
+    """AMD and Intel cards from /sys/class/drm/card*/device: [{'name', 'vram_gb', 'integrated'}].
+
+    The memory comes from mem_info_vram_total (amdgpu, xe); None when the driver does not tell it."""
+    cards, names = [], None
+    for device in sorted(Path(drm).glob("card[0-9]*/device")):
+        vendor = _VENDORS.get(_read(device / "vendor").lower())
+        if not vendor:
+            continue
+        slot = device.resolve().name
+        if names is None:
+            names = _lspci_names()
+        vram = _read(device / "mem_info_vram_total")
+        cards.append({
+            "name": f"{vendor} {names.get(slot) or 'GPU'}",
+            "vram_gb": int(vram) / 1024 ** 3 if vram.isdigit() else None,
+            "integrated": vendor == "Intel" and slot == _INTEL_INTEGRATED_SLOT,
+        })
+    return cards
+
+
+def parse_windows_cards(out):
+    """AMD and Intel cards from the output of _WINDOWS_CARDS_SCRIPT: [{'name', 'vram_gb', 'integrated'}].
+
+    The memory is HardwareInformation.qwMemorySize from the driver's registry key (the key whose MatchingDeviceId
+    starts the card's PNPDeviceID). AdapterRAM is only a fallback: it is 32 bits and stops at 4 GB."""
+    controllers, registry = [], []
+    for line in (out or "").splitlines():
+        parts = line.strip().split("|")
+        if parts[0] == "C" and len(parts) == 4:
+            controllers.append(parts[1:])
+        elif parts[0] == "R" and len(parts) == 3 and parts[1] and parts[2].isdigit():
+            registry.append((parts[1].upper(), int(parts[2])))
+    cards = []
+    for pnp, name, adapter_ram in controllers:
+        vendor = next((v for vid, v in _VENDORS.items() if f"VEN_{vid[2:].upper()}" in pnp.upper()), None)
+        if not vendor:
+            continue
+        sizes = [size for match, size in registry if pnp.upper().startswith(match)]
+        size = max(sizes) if sizes else int(adapter_ram) if adapter_ram.isdigit() else 0
+        cards.append({"name": name.strip(), "vram_gb": size / 1024 ** 3, "integrated": False})
+    return cards
+
+
+def other_gpus():
+    """AMD and Intel cards that the GPU build can use, biggest first."""
+    try:
+        if sys.platform == "win32":
+            cards = parse_windows_cards(system_info._run(["powershell", "-NoProfile", "-Command",
+                                                          _WINDOWS_CARDS_SCRIPT]))
+        elif sys.platform.startswith("linux"):
+            cards = linux_cards()
+        else:
+            cards = []
+    except Exception:
+        logger.warning("Looking for AMD and Intel cards failed", exc_info=True)
+        cards = []
+    logger.info("AMD and Intel cards: %s", cards)
+    return [card for card in cards if counts_as_gpu(card)]
 
 
 def detect_gpus():
-    return gpu_check.nvidia_gpus()
+    """Cards the GPU build can use: NVIDIA ones first (they run on CUDA), then AMD and Intel (Vulkan), each biggest
+    first. 'vram_gb' is None for a card whose memory is not known."""
+    nvidia = [gpu for gpu in gpu_check.nvidia_gpus() if gpu["vram_gb"] > 0]
+    others = sorted(other_gpus(), key=lambda card: card["vram_gb"] or 0.0, reverse=True)
+    return nvidia + others
 
 
 def variant_sizes(info, platform):
