@@ -26,7 +26,7 @@ Tytuły podrozdziałów tej pracy:
 Oceniany podrozdział: {title}
 Jego treść w skrócie: {summary}
 
-Czy ten podrozdział jest związany z tematem pracy? Związany jest też podrozdział opisujący teorię, metody, narzędzia, dane lub wyniki potrzebne do osiągnięcia celu pracy. Niezwiązany jest podrozdział o zagadnieniu, które nie jest potrzebne do osiągnięcia celu i nie łączy się z pozostałymi podrozdziałami.
+Czy ten podrozdział jest związany z tematem pracy? Związany jest też podrozdział opisujący teorię, metody, narzędzia, dane lub wyniki potrzebne do osiągnięcia celu pracy. Niezwiązany jest podrozdział o zagadnieniu, które nie jest potrzebne do osiągnięcia celu i nie łączy się z pozostałymi podrozdziałami. Niezwiązany jest też podrozdział o innym obiekcie niż praca: innym systemie, urządzeniu, zastosowaniu albo wynikach innego projektu. Wspólna dziedzina (np. uczenie maszynowe, robotyka, przetwarzanie tekstu) nie wystarcza.
 Zwróć JSON z kluczami "uzasadnienie" (jedno zdanie) i "zwiazany" (true albo false).""",
     "en": """Purpose of the thesis: {purpose}
 
@@ -36,7 +36,7 @@ Titles of the sections of this thesis:
 Section under review: {title}
 Its content in short: {summary}
 
-Is this section related to the topic of the thesis? A section describing theory, methods, tools, data or results needed to achieve the purpose is related too. A section about a matter that is not needed to achieve the purpose and does not connect with the other sections is not related.
+Is this section related to the topic of the thesis? A section describing theory, methods, tools, data or results needed to achieve the purpose is related too. A section about a matter that is not needed to achieve the purpose and does not connect with the other sections is not related. A section about another subject than the thesis is not related either: another system, device, application, or the results of another project. Sharing the field (e.g. machine learning, robotics, text processing) is not enough.
 Return JSON with the keys "uzasadnienie" (one sentence, in English) and "zwiazany" (true or false).""",
 }
 

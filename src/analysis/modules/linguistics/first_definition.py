@@ -386,7 +386,7 @@ def check_first_definition(blocks, proper_names, extracted_acronyms):
     parenthesis_def_dash_acr = re.compile(r'\(\s*(?:(?:z\s+)?(?:ang\.|pol\.|fr\.|niem\.|łac\.)\s*)?([A-Za-z\u00d3\u00f3\u0104-\u017e][A-Za-z\u00d3\u00f3\u0104-\u017e\s\-]{2,}?)\s*[\-\u2013\u2014]\s*([A-Z]{2,})\s*\)', re.UNICODE)
     broken_no_parenthesis_svm = re.compile(r'\b([A-Z]{2,})\s+([A-Z][a-z]+\s+[A-Z][a-z]+[\w\s\-]*)\s*\)', re.UNICODE)
     paragraph_ang_phrase = re.compile(r'((?:[A-Za-z\u00d3\u00f3\u0104-\u017e][A-Za-z\u00d3\u00f3\u0104-\u017e\-]*\s+){1,3})\((?:z\s+)?(?:ang\.|pol\.|niem\.|fr\.|\u0142ac\.)\s+([^)]{3,}?)\)', re.UNICODE)
-    paragraph_ang_def_acr = re.compile(r'\((?:z\s+)?(?:ang\.|pol\.|niem\.|fr\.)\s+([A-Za-z\u00d3\u00f3\u0104-\u017e\s\-,]{3,}?),\s*([A-Z]{2,})\s*\)', re.UNICODE)
+    paragraph_ang_def_acr = re.compile(r'\((?:z\s+)?(?:ang\.|pol\.|niem\.|fr\.)\s+([A-Za-z\u00d3\u00f3\u0104-\u017e\s\-,]{3,}?)(?:,|\s[\-–—])\s*([A-Z]{2,})\s*\)', re.UNICODE)
     acronym_before_parenthesis = re.compile(r'(?<![\w\-])([A-Z]{2,6})\s?\(([^()]{2,80})\)', re.UNICODE)
     simple_paren_acronym = re.compile(r'([\w][\wąćęłńóśźżĄĆĘŁŃÓŚŹŻ\s\-]{3,}?)\s\(([A-Z]{2,6})\)',re.UNICODE)
     paragraph_acr_expansion_suffix = re.compile(r'\b([A-Z]{2,})\s*\((?:(?:z\s+)?(?:ang\.|pol\.|fr\.|niem\.|łac\.)\s*)?([A-Za-z\u00d3\u00f3\u0104-\u017e][A-Za-z\u00d3\u00f3\u0104-\u017e\s\-]{2,}?)\s*[\-\u2013\u2014,;]\s*(?:z\s+)?(?:ang\.|pol\.|fr\.|niem\.|łac\.)[^)]*\)', re.UNICODE)

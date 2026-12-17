@@ -3,6 +3,7 @@
 import sys
 import os
 import json
+import re
 import time
 import gc
 import logging
@@ -82,12 +83,12 @@ MESSAGES = {
 SYSTEM_PROMPTS = {
     "pl": (
         "Jesteś precyzyjnym ekspertem oceniającym realizację celu pracy dyplomowej. "
-        "Nie wymagaj dosłownej deklaracji realizacji celu, jeśli realizacja wynika z opisanych wyników. "
+        "Najpierw sprawdzasz, czy końcowy fragment dotyczy tego samego tematu co cel; dopiero wtedy oceniasz realizację. "
         "Zwracasz wyłącznie poprawny JSON."
     ),
     "en": (
         "You are a precise expert assessing whether a thesis purpose has been realized. "
-        "Do not require an explicit statement that the purpose was achieved if realization follows from the described results. "
+        "First check that the final fragment is about the same subject as the purpose; only then assess realization. "
         "Return only valid JSON."
     ),
 }
@@ -185,21 +186,25 @@ def build_goal_realization_prompt(text, purpose, language):
         return f"""
 Assess whether the thesis purpose was realized based on the final part of the thesis.
 
-Rules:
+Step 1. Same subject. Name the system, object or problem the purpose is about, then the one the final fragment
+is about. They are the same subject only if the final fragment reports work on what the purpose names. A
+fragment about a different system, object or problem, even one that reports a finished goal of its own, is not
+evidence: set "same_subject" to false and the score to 0.
+
+Step 2. Realization, only when the subject is the same:
 - Use only the provided thesis purpose and final fragment.
-- Do not require the exact phrase "the purpose was achieved".
-- Treat the purpose as realized if the final fragment shows that the main planned actions from the purpose were actually completed.
-- For a purpose such as "synthesis and characterization of a material", the key criterion is whether the material was obtained and characterized.
-- Do not lower the score only because the final application, such as tissue regeneration, is described as potential, if the main experimental purpose was completed.
-- Check whether the final fragment confirms synthesis, characterization, analysis, testing, comparison, evaluation, or interpretation corresponding to the thesis purpose.
-- Give 100 if the main purpose was clearly realized through described results, even if the author does not explicitly write "the purpose was achieved".
-- Give 50 only if synthesis or characterization was performed, but most other declared components are missing.
-- Give 0 only if the final fragment gives no evidence that the purpose was completed.
-- Return only valid JSON.
-- The JSON values must be written in English.
+- Do not require the exact phrase "the purpose was achieved"; results that show the planned work was done count.
+- Give 100 if the final fragment shows that the main actions named in the purpose were completed.
+- Give 50 if only part of the main actions named in the purpose were completed.
+- Give 0 if the final fragment gives no evidence that the purpose was completed.
+- A sentence such as "the goal was achieved" is not enough on its own: it must refer to this purpose.
+- Return only valid JSON, with values written in English.
 
 JSON format:
 {{
+  "purpose_subject": "what the purpose is about, a few words",
+  "fragment_subject": "what the final fragment is about, a few words",
+  "same_subject": true,
   "score": 100,
   "label": "realized",
   "reason": "short explanation",
@@ -216,21 +221,25 @@ FINAL FRAGMENT:
     return f"""
 Oceń, czy cel pracy został zrealizowany na podstawie końcowej części pracy.
 
-Zasady:
+Krok 1. Ten sam temat. Nazwij system, obiekt albo problem, którego dotyczy cel, a potem ten, którego dotyczy
+końcowy fragment. To ten sam temat tylko wtedy, gdy końcowy fragment opisuje pracę nad tym, co nazywa cel.
+Fragment o innym systemie, obiekcie albo problemie nie jest dowodem, nawet jeśli opisuje zrealizowany własny cel:
+ustaw "same_subject" na false, a ocenę na 0.
+
+Krok 2. Realizacja, tylko gdy temat jest ten sam:
 - korzystaj wyłącznie z podanego celu pracy i końcowego fragmentu pracy
-- nie wymagaj dosłownego zdania typu „cel pracy został zrealizowany”
-- uznaj cel za zrealizowany, jeśli z końcowego fragmentu wynika, że wykonano główne działania zadeklarowane w celu
-- dla celu typu „synteza i charakterystyka materiału” najważniejsze jest potwierdzenie, że materiał otrzymano oraz scharakteryzowano
-- nie obniżaj oceny tylko dlatego, że zastosowanie końcowe, np. regeneracja tkanki miękkiej, jest opisane jako potencjalne, jeśli główny cel eksperymentalny został wykonany
-- sprawdź, czy końcowy fragment potwierdza syntezę, charakterystykę, analizę, badania, porównanie, ocenę lub interpretację zgodną z celem pracy
-- daj 100, jeśli główny cel został jasno zrealizowany przez opisane wyniki, nawet jeśli autor nie napisał wprost „cel został osiągnięty”
-- daj 50 tylko wtedy, gdy wykonano syntezę albo charakterystykę, ale brakuje większości pozostałych elementów celu
-- daj 0 tylko wtedy, gdy końcowy fragment nie daje dowodu realizacji celu
-- zwróć wyłącznie poprawny JSON
-- wartości w JSON-ie zapisz po polsku
+- nie wymagaj dosłownego zdania typu „cel pracy został zrealizowany”; wystarczą wyniki pokazujące, że wykonano zaplanowaną pracę
+- daj 100, jeśli z końcowego fragmentu wynika, że wykonano główne działania wymienione w celu
+- daj 50, jeśli wykonano tylko część głównych działań wymienionych w celu
+- daj 0, jeśli końcowy fragment nie daje dowodu realizacji celu
+- samo zdanie „cel został osiągnięty” nie wystarcza: musi dotyczyć tego celu
+- zwróć wyłącznie poprawny JSON, z wartościami zapisanymi po polsku
 
 Format JSON:
 {{
+  "purpose_subject": "czego dotyczy cel, kilka słów",
+  "fragment_subject": "czego dotyczy końcowy fragment, kilka słów",
+  "same_subject": true,
   "score": 100,
   "label": "zrealizowany",
   "reason": "krótkie uzasadnienie",
@@ -260,14 +269,41 @@ def extract_json_from_response(response_text, language="pl"):
     end = response_text.rfind("}")
 
     if start == -1 or end == -1 or end <= start:
+        fields = _read_fields(response_text)       # e.g. an answer cut off before its closing brace
+        if "score" in fields:
+            logger.warning("Model response had no complete JSON object, read its fields one by one: %r", response_text)
+            return fields
         logger.error("Model response contained no JSON object: %r", response_text)
         raise ValueError(get_message("invalid_json", language))
 
     try:
         return json.loads(response_text[start:end + 1])
     except json.JSONDecodeError as e:
+        # A quotation in "evidence" often closes with a plain " ( „Virtual Safety Car" ) and breaks the JSON. Only the
+        # score and the subject check decide the result, so they are read on their own.
+        fields = _read_fields(response_text)
+        if "score" in fields:
+            logger.warning("Model response was malformed JSON, read its fields one by one: %r", response_text)
+            return fields
         logger.exception("Model response contained malformed JSON: %r", response_text)
         raise ValueError(get_message("invalid_json", language)) from e
+
+
+def _read_fields(response_text):
+    """The fields of a broken JSON answer that can still be read: score, same_subject, label and reason."""
+
+    fields = {}
+    score = re.search(r'"score"\s*:\s*"?(\d+)', response_text)
+    if score:
+        fields["score"] = int(score.group(1))
+    same = re.search(r'"same_subject"\s*:\s*"?(true|false)', response_text, re.IGNORECASE)
+    if same:
+        fields["same_subject"] = same.group(1).lower() == "true"
+    for key in ("label", "reason"):
+        value = re.search(r'"%s"\s*:\s*"([^"]*)"' % key, response_text)
+        if value:
+            fields[key] = value.group(1)
+    return fields
 
 
 def normalize_goal_result(data, language):
@@ -282,8 +318,13 @@ def normalize_goal_result(data, language):
     except Exception:
         score = 0
 
-    if score not in {0, 50, 100}:
+    # the model sometimes answers 75 or 25 ("partially realized"): take the nearest allowed score below it
+    score = 100 if score >= 100 else 50 if score >= 50 else 0
+
+    # the ending of a work about something else proves nothing about this purpose, whatever score the model gave
+    if data.get("same_subject") is False or str(data.get("same_subject")).strip().lower() == "false":
         score = 0
+        data = dict(data, label="")
 
     label = normalize_text(data.get("label") or "")
     reason = normalize_text(data.get("reason") or "")

@@ -99,7 +99,7 @@ def device_description(n_gpu_layers, vram_used_mb=None):
         return False, t("progress.device_cpu")
     if not gpu_check.llama_gpu_support():
         return False, t("progress.device_cpu_no_gpu_build")
-    gpus = gpu_check.nvidia_gpus()
+    gpus = gpu_check.gpus()
     name = gpus[0]["name"] if gpus else "GPU"
     layers = t("progress.layers_all") if n_gpu_layers < 0 else t("progress.layers_n", n=n_gpu_layers)
     if vram_used_mb is not None and vram_used_mb < _VRAM_TAKEN_MB:

@@ -4,17 +4,21 @@ from PySide6.QtCore import Property, QEasingCurve, QPropertyAnimation, QRectF, Q
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton
 
-from . import styles
+from . import styles, theme
 from . import motion
 from .i18n import current_locale, language_signals, set_locale, t
 
-TRACK_COLOR = QColor(styles.NEUTRAL_BG)
-TRACK_BORDER = QColor(styles.BORDER)
-KNOB_COLOR = QColor(styles.PRIMARY)
-KNOB_HOVER = QColor(styles.PRIMARY_HOVER)
+PRIMARY = QColor(styles.PRIMARY)
+PRIMARY_HOVER = QColor(styles.PRIMARY_HOVER)
 ACTIVE_TEXT = QColor("#FFFFFF")
-INACTIVE_TEXT = QColor(styles.TEXT_2)
-FOCUS_RING = QColor(styles.PRIMARY_200)
+
+
+def _fill(color):
+    return QColor(theme.fill(color))
+
+
+def _text(color):
+    return QColor(theme.text(color))
 
 
 class LanguageSwitch(QAbstractButton):
@@ -80,29 +84,30 @@ class LanguageSwitch(QAbstractButton):
         w, h = self.width(), self.height()
         track = QRectF(0.5, 0.5, w - 1, h - 1)
         radius = track.height() / 2
-        p.setPen(QPen(TRACK_BORDER, 1))
-        p.setBrush(TRACK_COLOR)
+        p.setPen(QPen(_fill(styles.BORDER), 1))
+        p.setBrush(_fill(styles.NEUTRAL_BG))
         p.drawRoundedRect(track, radius, radius)
 
         pad = 4
         half_w = (w - 2 * pad) / 2
         knob = QRectF(pad + self._offset * half_w, pad, half_w, h - 2 * pad)
         p.setPen(Qt.NoPen)
-        p.setBrush(KNOB_HOVER if self.underMouse() else KNOB_COLOR)
+        p.setBrush(PRIMARY_HOVER if self.underMouse() else PRIMARY)
         p.drawRoundedRect(knob, knob.height() / 2, knob.height() / 2)
 
+        inactive = _text(styles.TEXT_2)
         font = QFont(self.font())
         font.setWeight(QFont.DemiBold)
         font.setPixelSize(14)
         p.setFont(font)
         left = QRectF(pad, 0, half_w, h)
         right = QRectF(pad + half_w, 0, half_w, h)
-        p.setPen(ACTIVE_TEXT if self._offset < 0.5 else INACTIVE_TEXT)
+        p.setPen(ACTIVE_TEXT if self._offset < 0.5 else inactive)
         p.drawText(left, Qt.AlignCenter, "PL")
-        p.setPen(ACTIVE_TEXT if self._offset >= 0.5 else INACTIVE_TEXT)
+        p.setPen(ACTIVE_TEXT if self._offset >= 0.5 else inactive)
         p.drawText(right, Qt.AlignCenter, "EN")
 
         if self.hasFocus():
             p.setBrush(Qt.NoBrush)
-            p.setPen(QPen(FOCUS_RING, 2))
+            p.setPen(QPen(_fill(styles.PRIMARY_200), 2))
             p.drawRoundedRect(track.adjusted(1, 1, -1, -1), radius, radius)

@@ -309,7 +309,7 @@ def _profile():
 def _gpu_facts():
     try:
         from common import gpu_check
-        gpus = gpu_check.nvidia_gpus()
+        gpus = gpu_check.gpus()
         return gpus[0] if gpus else None
     except Exception:
         return None

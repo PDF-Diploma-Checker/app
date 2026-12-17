@@ -148,6 +148,21 @@ class TestSentenceCheck(unittest.TestCase):
         self.assertEqual(categories([on_page("ABSTRACT", 1, 5), on_page("Classification OECD:", 2, 2), on_page(fields, 3, 2)]),
                          ["NO_SUBJECT", "NO_VERB"])
 
+    def test_only_the_paragraph_right_under_the_oecd_heading_is_skipped(self):
+        def categories(*blocks):
+            made = [make_block(text, i) for i, (_, text) in enumerate(blocks)]
+            for block, (kind, _) in zip(made, blocks):
+                block.block.type = kind
+            matches, _ = sentence_check(made, set())
+            return [m.category for m in matches if m.category in ("NO_SUBJECT", "NO_VERB")]
+
+        heading, text = "Dziedzina nauki i techniki zgodna z OECD:", "Wpływ deszczu na dobry humor kota."
+        self.assertEqual(categories(("heading", heading), ("paragraph", text)), [])
+        # the list is already in the keywords block, the next paragraph is ordinary text
+        self.assertEqual(categories(("keywords", f"Słowa kluczowe: kot {heading} Nauki inżynieryjne"), ("paragraph", text)), ["NO_VERB"])
+        # an empty OECD heading, then another heading
+        self.assertEqual(categories(("heading", heading), ("heading", "ABSTRACT"), ("paragraph", text)), ["NO_VERB"])
+
     def test_english_message(self):
         matches, _ = sentence_check([make_block("The results of the second experiment with the new dataset.", language="en")], set())
         self.assertEqual([m.message for m in matches], ["No subject in the sentence.", "No verb in the sentence."])

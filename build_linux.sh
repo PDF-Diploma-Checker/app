@@ -116,6 +116,17 @@ build_one() {
     }
   fi
 
+  if [ "$env_variant" = "gpu" ]; then
+    # the same llama.cpp once more with Vulkan, for AMD, Intel and other cards (needs the Vulkan SDK: glslc)
+    if command -v glslc >/dev/null 2>&1; then
+      "$py" tools/add_vulkan_llama.py "$cpu_flags"
+    elif [ -n "${REQUIRE_VULKAN:-}" ]; then
+      echo "Brak glslc (Vulkan SDK): wariant gpu nie bedzie dzialal na kartach AMD i Intel."; exit 1
+    else
+      echo "UWAGA: brak glslc (Vulkan SDK) - build bez obslugi kart AMD i Intel (tylko NVIDIA)."
+    fi
+  fi
+
   "$py" tools/check_imports.py
   "$py" -m PyInstaller --noconfirm --distpath "dist/$variant" --workpath "build/$variant" "$spec"
 

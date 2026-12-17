@@ -86,7 +86,7 @@ class _Assistant:
             from analysis.modules.llm.llama_factory import make_llama
             from common import gpu_check
             from common.i18n import t
-            gpus = gpu_check.nvidia_gpus()
+            gpus = gpu_check.gpus()
             self.n_ctx = context_size(gpus[0]["vram_gb"] if gpus else 0)
             self.send(("status", t("assistant.loading_model")))
             self.llm = make_llama(purpose="assistant", model_path=str(config.MODEL_PATH), n_ctx=self.n_ctx,

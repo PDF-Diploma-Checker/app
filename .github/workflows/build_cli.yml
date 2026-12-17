@@ -158,6 +158,21 @@ jobs:
           method: network
           sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "thrust", "visual_studio_integration"]'
 
+      # glslc, headers and loader for the Vulkan copy of llama.cpp (AMD, Intel and other cards, tools/add_vulkan_llama.py)
+      - name: Install the Vulkan SDK
+        if: matrix.variant == 'cli-gpu'
+        shell: pwsh
+        run: |
+          $version = "1.4.309.0"
+          $installer = Join-Path $env:RUNNER_TEMP "VulkanSDK-Installer.exe"
+          curl.exe -fsSL -o $installer "https://sdk.lunarg.com/sdk/download/$version/windows/VulkanSDK-$version-Installer.exe"
+          $p = Start-Process -FilePath $installer -ArgumentList "--accept-licenses", "--default-answer", "--confirm-command", "install" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Vulkan SDK installation failed ($($p.ExitCode))" }
+          "VULKAN_SDK=C:\VulkanSDK\$version" | Add-Content $env:GITHUB_ENV
+          "REQUIRE_VULKAN=1" | Add-Content $env:GITHUB_ENV
+          "C:\VulkanSDK\$version\Bin" | Add-Content $env:GITHUB_PATH
+          & "C:\VulkanSDK\$version\Bin\glslc.exe" --version
+
       # cl.exe on PATH for nvcc and the Ninja generator (no dependence on the CUDA integration of Visual Studio)
       - uses: ilammy/msvc-dev-cmd@v1
         if: matrix.variant == 'cli-gpu'

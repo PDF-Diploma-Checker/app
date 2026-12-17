@@ -55,7 +55,7 @@ def _projector_place():
     """Why the projector goes to the processor, None when it fits on the GPU. Asked once the model has loaded."""
     if not config.N_GPU_LAYERS:
         return "the model runs on the processor"
-    gpus = gpu_check.nvidia_gpus()
+    gpus = gpu_check.gpus()
     if not gpus:
         return None                 # nvidia-smi does not answer: llama.cpp decides, as before
     free_mb = gpus[0]["vram_gb"] * 1024 - gpus[0]["used_mb"]

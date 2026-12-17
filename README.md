@@ -331,7 +331,7 @@ Jeśli występuje błąd CUDA memmory, należy zmniejszyć ilość `n_gpu_layers
 
 - Użytkownik jest odpowiedzialny za interpretację i weryfikację wygenerowanych wyników.
 
-- Nie zaleca się korzystania z trybu dokładnego na kartach graficznych innych niż NVIDIA.
+- Tryb dokładny działa najszybciej na kartach NVIDIA (CUDA). Karty AMD i Intel są obsługiwane przez Vulkan i potrzebują aktualnego sterownika.
 
 ---
 <div align="center">  
@@ -670,7 +670,7 @@ If a CUDA out-of-memory error occurs, reduce the number of `n_gpu_layers`.
 
 - The user is responsible for interpreting and verifying the generated results.
 
-- Using the detailed mode on non-NVIDIA graphics cards is not recommended.
+- The detailed mode is fastest on NVIDIA cards (CUDA). AMD and Intel cards are supported through Vulkan and need an up-to-date driver.
 
 ---
 

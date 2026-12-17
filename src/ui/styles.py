@@ -5,7 +5,15 @@ Widget-specific sheets use object-name selectors where a plain QSS rule would ca
 into child widgets. Qt has no box-shadow or CSS variables, so tokens are substituted
 into the sheets below with string.Template."""
 
+import sys
 from string import Template
+
+# The window version imports Qt before this module; the theme has to be installed then, before any widget sets a style
+# sheet (they all go through it). The terminal version uses only the tokens here (ui/report_pdf.py) and must not load
+# Qt, so the theme, which needs Qt, is left out there.
+if "PySide6.QtWidgets" in sys.modules:
+    from . import theme
+    theme.install()
 
 # ----------------------------------------------------------------- tokens
 BG = "#F8FAFC"
@@ -125,20 +133,21 @@ def _load_bundled_fonts():
         pass
 
 
-def _light_palette():
-    """Fixed light colours for everything the stylesheet does not colour itself (dialog backgrounds, plain
-    labels, check boxes, ...), so a dark system theme cannot turn parts of the UI dark."""
+def _palette():
+    """Fixed colours for everything the stylesheet does not colour itself (dialog backgrounds, plain labels, check
+    boxes, ...), so the system theme cannot turn parts of the UI dark or light by itself."""
+    from . import theme
     from PySide6.QtGui import QColor, QPalette
 
     palette = QPalette()
     colors = {
-        QPalette.Window: SURFACE, QPalette.WindowText: TEXT,
-        QPalette.Base: SURFACE, QPalette.AlternateBase: BG,
-        QPalette.Text: TEXT, QPalette.Button: SURFACE, QPalette.ButtonText: TEXT,
+        QPalette.Window: theme.fill(SURFACE), QPalette.WindowText: theme.text(TEXT),
+        QPalette.Base: theme.fill(SURFACE), QPalette.AlternateBase: theme.fill(BG),
+        QPalette.Text: theme.text(TEXT), QPalette.Button: theme.fill(SURFACE), QPalette.ButtonText: theme.text(TEXT),
         QPalette.BrightText: "#FFFFFF", QPalette.PlaceholderText: "#9CA3AF",
-        QPalette.ToolTipBase: TEXT, QPalette.ToolTipText: "#FFFFFF",
+        QPalette.ToolTipBase: theme.fill(TEXT), QPalette.ToolTipText: "#FFFFFF",
         QPalette.Highlight: PRIMARY, QPalette.HighlightedText: "#FFFFFF",
-        QPalette.Link: PRIMARY_PRESSED, QPalette.LinkVisited: PRIMARY_PRESSED,
+        QPalette.Link: theme.text(PRIMARY_PRESSED), QPalette.LinkVisited: theme.text(PRIMARY_PRESSED),
     }
     for role, color in colors.items():
         palette.setColor(role, QColor(color))
@@ -149,12 +158,13 @@ def _light_palette():
 
 def apply_global_style(app):
     """Call once after creating QApplication (before showing any window)."""
+    from . import theme
     app.setStyle("Fusion")
     hints = app.styleHints()
     if hasattr(hints, "setColorScheme"):          # Qt 6.8+: do not follow the system dark/light setting
         from PySide6.QtCore import Qt
-        hints.setColorScheme(Qt.ColorScheme.Light)
-    app.setPalette(_light_palette())
+        hints.setColorScheme(Qt.ColorScheme.Dark if theme.is_dark() else Qt.ColorScheme.Light)
+    app.setPalette(_palette())
     _load_bundled_fonts()
     app.setStyleSheet(APP_STYLE)
 

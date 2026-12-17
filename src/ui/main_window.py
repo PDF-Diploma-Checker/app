@@ -16,9 +16,10 @@ from common.path import resource_path
 
 from common.annotated_pdf import write_annotated_pdf
 
-from . import icons, motion, report_panel, report_pdf, styles
+from . import icons, motion, report_panel, report_pdf, styles, theme
 from .i18n import current_locale, language_signals, set_locale, t
 from .language_switch import LanguageSwitch
+from .theme_switch import ThemeSwitch
 from .analysis_dialog import AnalysisDialog
 from .assistant_panel import AssistantController, AssistantPanel
 from .log_window import LogWindow
@@ -112,6 +113,7 @@ class PDFReader(QMainWindow):
         bind("Ctrl+O", self.open_file_dialog)
         bind("Ctrl+,", self.start_page.open_settings)
         bind("Ctrl+Shift+L", self.toggle_language)
+        bind("Ctrl+Shift+D", theme.toggle)
         bind("Ctrl+Z", self.undo_delete)
         bind("Alt+Left", in_reader(self.go_back))
         bind("Ctrl+=", in_reader(self.zoom_in))
@@ -197,6 +199,11 @@ class PDFReader(QMainWindow):
         self.page_input.setFocus()
         self.page_input.selectAll()
 
+    def _tint_viewer(self, *_):
+        view_palette = self.pdf_view.palette()
+        view_palette.setColor(QPalette.Dark, QColor(theme.fill(styles.VIEWER_BG)))
+        self.pdf_view.setPalette(view_palette)
+
     def toggle_language(self):
         set_locale("pl" if current_locale() == "en" else "en")
 
@@ -208,6 +215,7 @@ class PDFReader(QMainWindow):
             motion.Command(t("palette.open_file"), self.open_file_dialog, "Ctrl+O", "pdf plik file add dodaj"),
             motion.Command(t("palette.settings"), self.start_page.open_settings, "Ctrl+,", "config ustawienia"),
             motion.Command(t("palette.language"), self.toggle_language, "Ctrl+Shift+L", "język language pl en"),
+            motion.Command(t("palette.theme"), theme.toggle, "Ctrl+Shift+D", "ciemny jasny dark light motyw tryb theme mode"),
         ]
         if self.stack.currentIndex() == 1:
             commands += [
@@ -380,9 +388,8 @@ class PDFReader(QMainWindow):
         self.pdf_view.setPageMode(QPdfView.PageMode.MultiPage)
         self.pdf_view.setStyleSheet(styles.PDF_VIEW_STYLE)
         # QPdfView paints its backdrop with the palette's Dark role; style sheets do not reach it.
-        view_palette = self.pdf_view.palette()
-        view_palette.setColor(QPalette.Dark, QColor(styles.VIEWER_BG))
-        self.pdf_view.setPalette(view_palette)
+        self._tint_viewer()
+        theme.signals.changed.connect(self._tint_viewer)
         self.pdf_view.setDocumentMargins(QMargins(16, 16, 16, 16))
         self.pdf_view.setPageSpacing(16)
         self.pdf_view.pageNavigator().currentPageChanged.connect(self.update_page_input)
@@ -549,6 +556,8 @@ class PDFReader(QMainWindow):
 
         self.lang_switch = LanguageSwitch()
         l.addWidget(self.lang_switch)
+        self.theme_switch = ThemeSwitch()
+        l.addWidget(self.theme_switch)
         l.addSpacing(8)
 
         self.export_btn = QPushButton()
@@ -669,7 +678,7 @@ class PDFReader(QMainWindow):
         self._thumb_generation = getattr(self, "_thumb_generation", 0) + 1
         thumb_w = 118
         placeholder = QPixmap(thumb_w, int(thumb_w * 1.414))
-        placeholder.fill(QColor("#E9EDF2"))
+        placeholder.fill(QColor(theme.fill("#E9EDF2")))
         sizes = []
         for i in range(self.document.pageCount()):
             size_pt = self.document.pagePointSize(i)

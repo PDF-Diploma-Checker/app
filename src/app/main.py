@@ -12,6 +12,11 @@ if not getattr(sys, "frozen", False):        # in a build app/launcher.py starts
     if _SRC not in sys.path:
         sys.path.insert(0, _SRC)
 
+# before anything imports llama_cpp (analysis.modules.llm.config does on import): the CUDA or the Vulkan library of
+# llama.cpp. The AI processes started from here inherit the choice.
+from common import gpu_backend
+gpu_backend.select()
+
 from common.logging_setup import configure_logging
 
 if multiprocessing.current_process().name == "MainProcess":     # not in the AI process of a development start

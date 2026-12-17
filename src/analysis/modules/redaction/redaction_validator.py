@@ -8,6 +8,7 @@ pdf'a pod względem błędów z redakcji i "zaawansowanej" redakcji.
 from analysis.extraction.raw_extraction.bare_struct import DocumentData
 from analysis.extraction.linguistics_conversion.schema import FinalDocument, word_pieces
 from analysis.extraction.linguistics_conversion.converter_linguistics_clean import PDFMapper, get_acronym_pages
+from analysis.modules.linguistics.abstract_word_count import _STOP, _title_language
 from common.errors.error_struct import Error, FileError, Module
 from common.findings import NUMBERING_CATEGORIES
 from collections import Counter
@@ -62,6 +63,7 @@ UNRESOLVED_REF = re.compile(r"(?<![\w?!])\?\?(?![\w?!])")
 # and "[?]" in place of a \cite whose key is missing from the bibliography, also mixed with numbers: "[3, ?]"
 _CITE_ITEM = r"\s*(?:\?|\d+(?:\s*[–-]\s*\d+)?)\s*"
 UNRESOLVED_CITE = re.compile(rf"\[(?:{_CITE_ITEM}[,;])*\s*\?\s*(?:[,;]{_CITE_ITEM})*\]")
+KEYWORDS_MAX_WORDS = 40     # a longer block under the keywords label of an abstract is ordinary text
 UNRESOLVED_SKIPPED_TYPES = {"math", "code_snippet", "keywords"}
 UNRESOLVED_COMMENTS = {
     "unresolved_reference": {
@@ -190,6 +192,78 @@ def _listed_caption_on_page(page, entry, kind, any_title=False):
         if printed.startswith(expected) or (number and _same_caption(expected, printed, True)):
             return True
     return False
+
+
+def in_areas(page, box, areas):
+    """Helper function returning true when a box lies in one of the areas (page, x0, y0, x1, y1). An empty box is about the whole page or
+    document and lies in none."""
+    if not box or tuple(box) == (0, 0, 0, 0):
+        return False
+    return any(area_page == page and box[0] >= x0 - 5 and box[1] >= y0 - 5 and box[2] <= x1 + 5 and box[3] <= y1 + 5
+               for area_page, x0, y0, x1, y1 in areas)
+
+
+def _errors_outside(errors, areas, reason):
+    """Keep the errors that lie in none of the keywords ares, the others are only logged."""
+    kept = []
+    for error in errors:
+        if in_areas(error.page_number, error.bounding_box, areas):
+            logger.info("[DROPPED] %s page=%s text=%r reason=%s", error.category, error.page_number, error.text, reason)
+        else:
+            kept.append(error)
+    return kept
+
+
+def _find_keywords_label(words):
+    """
+    returns (index of the first word, language) of the first keywords or OECD label among the words, (None, None) without one.
+    _STOP label has to be followed by a colon, end the block or be bold, to make sure its not in random sentence.
+    """
+    starts, text = [], ""
+    for word in words:
+        starts.append(len(text))
+        text += word.text + " "
+    for match in _STOP.finditer(text):
+        label = [i for i, start in enumerate(starts) if start < match.end() and start + len(words[i].text) > match.start()]
+        rest = text[match.end():].strip()
+        if not rest or rest.startswith(":") or all(words[i].bold for i in label):
+            polish = match.group().lower().startswith(("słowa", "dziedzina"))
+            return label[0], "pl" if polish else "en"
+    return None, None
+
+
+def keywords_areas(logical_blocks):
+    """
+    Returns (page, x0, y0, x1, y1) of the keywords and the OECD fields, for the findings of both the
+    redaction and the linguistics module. KEYWORDS_MAX_WORDS is used as a buffer for faulty extraction.
+    """
+    blocks = []
+    for block in logical_blocks:
+        words = [w for item in getattr(block, "items", []) or [] for w in item.words or []] or getattr(block, "words", []) or []
+        if words:
+            blocks.append(words)
+
+    titles = [_title_language(" ".join(w.text for w in words)) for words in blocks]
+    title_pages = {(title[0], words[0].page_number) for title, words in zip(titles, blocks) if title}
+
+    areas = []
+    for i, words in enumerate(blocks):
+        start, language = _find_keywords_label(words)
+        if start is None or (language, words[start].page_number) not in title_pages:
+            continue
+        page = words[start].page_number
+        title_pages.remove((language, page))
+        end = next((j for j in range(i + 1, len(blocks)) if titles[j]), len(blocks))
+        for part in [words[start:]] + blocks[i + 1:end]:
+            if part[0].page_number > page:
+                break
+            part = [w for w in part if w.page_number == page]
+            if not part or len(part) > KEYWORDS_MAX_WORDS:
+                continue
+            boxes = [box for piece_page, _, box, _ in word_pieces(part) if piece_page == page]
+            areas.append((page, min(b[0] for b in boxes), min(b[1] for b in boxes),
+                          max(b[2] for b in boxes), max(b[3] for b in boxes)))
+    return areas
 
 
 def widow_max_words_setting():
@@ -409,6 +483,7 @@ class RedactionValidator:
         self.remove_errors_from_acronyms_symbols()
         self.remove_errors_from_title_page()
         self.remove_errors_from_bibliography()
+        self.remove_errors_from_keywords()
         self.replace_global_errors()
         self.log_all_errors()
 
@@ -454,25 +529,24 @@ class RedactionValidator:
                 areas.append((page, min(b[0] for b in boxes), min(b[1] for b in boxes),
                               max(b[2] for b in boxes), max(b[3] for b in boxes)))
 
-        def in_bibliography(error):
-            box = error.bounding_box
-            if not box or tuple(box) == (0, 0, 0, 0):
-                return False
-            return any(page == error.page_number and box[0] >= x0 - 5 and box[1] >= y0 - 5
-                       and box[2] <= x1 + 5 and box[3] <= y1 + 5 for page, x0, y0, x1, y1 in areas)
+        self.errors = _errors_outside(self.errors, areas, "in the bibliography (only bibliography_check is shown there)")
 
-        kept = []
-        for error in self.errors:
-            if in_bibliography(error):
-                logger.info("[DROPPED] %s page=%s text=%r reason=in the bibliography (only bibliography_check is shown there)",
-                            error.category, error.page_number, error.text)
-            else:
-                kept.append(error)
-        self.errors = kept
+    def remove_errors_from_keywords(self):
+        """Keywords and OECD fields of science are lists, not sentences: no findings there, see keywords_areas."""
+        areas = keywords_areas(self.document_data_linguistics.logical_blocks)
+        self.errors = _errors_outside(self.errors, areas, "in the keywords or OECD fields of an abstract")
 
     def remove_errors_from_title_page(self):
+        """No findings on the title page and on a declaration of authorship on pages first pages"""
+        declaration_pages = set()
+        for page in self.document_data.pages[:3]:
+            text = " ".join(span.text for block in page.text_blocks for line in block.lines for span in line.spans)
+            if re.search(r"\b(OŚWIADCZENIE|DECLARATION)\b", text):
+                declaration_pages.add(page.number)
+
         for error in self.errors[:]:
-            if error.page_number == 0:
+            on_declaration = error.page_number in declaration_pages and error.bounding_box != (0, 0, 0, 0)
+            if error.page_number == 0 or on_declaration:
                 self.errors.remove(error)
 
     def remove_errors_from_toc_tof_tot(self):

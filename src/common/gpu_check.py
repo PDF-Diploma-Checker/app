@@ -14,7 +14,7 @@ import sys
 from dataclasses import dataclass, field
 from importlib import metadata, util
 
-from common import system_info
+from common import gpu_backend, system_info
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +48,7 @@ class Check:
 class HardwareReport:
     checks: list
     gpu_usable: bool
-    recommended_device: str             # "cuda" | "cpu"
+    recommended_device: str             # "cuda" (the graphics card, also through Vulkan) | "cpu"
     recommended_layers: int
     gpu_name: str = ""
     vram_gb: float = 0.0
@@ -61,7 +61,8 @@ class HardwareReport:
         for check in self.checks:
             params = ", ".join(f"{k}={v}" for k, v in check.params.items() if k != "howto")  # instructions, not facts
             lines.append(f"[{check.level}] {check.id}" + (f" ({params})" if params else ""))
-        lines.append(f"recommended: device={self.recommended_device}, n_gpu_layers={self.recommended_layers}")
+        lines.append(f"recommended: device={self.recommended_device}, n_gpu_layers={self.recommended_layers}, "
+                     f"llama.cpp backend={self.facts.get('backend', '?')}")
         return "\n".join(lines)
 
 
@@ -97,10 +98,29 @@ def nvidia_gpus():
     return sorted(gpus, key=lambda g: g["vram_gb"], reverse=True)
 
 
+def vulkan_gpus():
+    """Cards the Vulkan library of llama.cpp sees (AMD, Intel...), in the form of nvidia_gpus(); [] without it."""
+    if gpu_backend.current() != "vulkan":
+        return []
+    return [dict(gpu, driver="") for gpu in gpu_backend.devices()]
+
+
+def gpus():
+    """The cards the AI can run on, biggest first: NVIDIA cards, or with the Vulkan library the cards it sees."""
+    return vulkan_gpus() if gpu_backend.current() == "vulkan" else nvidia_gpus()
+
+
 def gpu_memory_used_mb():
-    """Memory in use on the biggest NVIDIA card in MB, or None when it cannot be read."""
-    gpus = nvidia_gpus()
-    return gpus[0]["used_mb"] if gpus else None
+    """Memory in use on the biggest card in MB, or None when it cannot be read."""
+    if gpu_backend.current() == "vulkan":
+        # the Vulkan library's own number is no use here: the AMD driver on Windows reports the whole memory as free
+        # even with a model loaded, so read what the system says
+        from common import gpu_counters
+        used = gpu_counters.vram_used_mb()
+        if used is not None:
+            return used
+    found = gpus()
+    return found[0]["used_mb"] if found else None
 
 
 def other_gpu_processes(min_mb=2048):
@@ -133,7 +153,7 @@ def driver_cuda_version():
 
 
 def llama_gpu_support():
-    """True when the bundled llama.cpp was compiled with GPU (CUDA) support."""
+    """True when the bundled llama.cpp was compiled with GPU (CUDA or Vulkan) support."""
     try:
         import llama_cpp
         return bool(llama_cpp.llama_supports_gpu_offload())
@@ -201,7 +221,8 @@ def collect_facts(model_dir=None):
     """Gather everything diagnose() needs. Slow (external commands, loads llama.cpp): run it off the UI thread."""
     from analysis.modules.llm import config
 
-    gpus = nvidia_gpus()
+    nvidia = nvidia_gpus()
+    vulkan = vulkan_gpus() if not nvidia else []
     return {
         "os": system_info.get_os_name(),
         "cpu": system_info.get_cpu_name(),
@@ -209,9 +230,11 @@ def collect_facts(model_dir=None):
         "ram_gb": total_ram_gb(),
         "ai_runtime": config.llm_runtime_available(),
         "gpu_build": config.llm_runtime_available() and llama_gpu_support(),
-        "nvidia": gpus[0] if gpus else None,
-        "other_gpus": [g for g in system_info.get_gpu_info() if "NVIDIA" not in g.upper()] if not gpus else [],
-        "driver_cuda": driver_cuda_version() if gpus else None,
+        "backend": gpu_backend.current(),
+        "nvidia": nvidia[0] if nvidia else None,
+        "vulkan_gpu": vulkan[0] if vulkan else None,
+        "other_gpus": [g for g in system_info.get_gpu_info() if "NVIDIA" not in g.upper()] if not (nvidia or vulkan) else [],
+        "driver_cuda": driver_cuda_version() if nvidia else None,
         "torch": torch_flavour(),
         "java": config.java_available(),
         "java_version": config.java_version(),
@@ -263,7 +286,7 @@ def recommend_gpu_layers(vram_gb, profile="full"):
 def recommend_profile(facts, vram_gb=0.0):
     """"light" (Gemma 4B) when this computer cannot run the 12B model well: a card with less memory than the model
     needs, or no usable card and little RAM. Otherwise "full"."""
-    if facts.get("nvidia"):
+    if facts.get("nvidia") or facts.get("vulkan_gpu"):
         return "light" if vram_gb < GOOD_VRAM_GB else "full"
     ram = float(facts.get("ram_gb") or 0.0)
     return "light" if 0 < ram < MIN_RAM_FOR_CPU_GB else "full"
@@ -287,22 +310,27 @@ def diagnose(facts):
     checks.append(Check("ai_runtime", "ok" if ai_runtime else "fail"))
 
     nvidia = facts.get("nvidia")
+    card = nvidia or facts.get("vulkan_gpu")     # a card of another maker counts when the Vulkan library sees it
     driver_ok = False
     vram = 0.0
     gpu_name = ""
-    if nvidia:
-        gpu_name = nvidia["name"]
-        vram = float(nvidia["vram_gb"])
-        free_vram = max(vram - float(nvidia.get("used_mb", 0.0)) / 1024.0, 0.0)
+    if card:
+        gpu_name = card["name"]
+        vram = float(card["vram_gb"])
+        free_vram = max(vram - float(card.get("used_mb", 0.0)) / 1024.0, 0.0)
         checks.append(Check("gpu", "ok", {"name": gpu_name, "vram": f"{vram:.1f}", "free": f"{free_vram:.1f}"}))
 
-        cuda_text = facts.get("driver_cuda")
-        cuda = _parse_cuda_version(cuda_text) if cuda_text else None
-        driver_ok = cuda is None or cuda >= MIN_DRIVER_CUDA
-        checks.append(Check(
-            "driver", "ok" if driver_ok else "warn",
-            {"driver": nvidia["driver"], "cuda": cuda_text or "?", "needed": "%d.%d" % MIN_DRIVER_CUDA},
-        ))
+        if nvidia:
+            cuda_text = facts.get("driver_cuda")
+            cuda = _parse_cuda_version(cuda_text) if cuda_text else None
+            driver_ok = cuda is None or cuda >= MIN_DRIVER_CUDA
+            checks.append(Check(
+                "driver", "ok" if driver_ok else "warn",
+                {"driver": nvidia["driver"], "cuda": cuda_text or "?", "needed": "%d.%d" % MIN_DRIVER_CUDA},
+            ))
+        else:
+            driver_ok = True                # the Vulkan library found the card, so its driver works
+            checks.append(Check("vulkan", "ok"))
         vram = free_vram                    # what other programs have not taken is what the model can use
         if is_weak_gpu(vram, profile):
             checks.append(Check("vram", "warn", {"vram": f"{vram:.1f}", "layers": recommend_gpu_layers(vram, profile)}))
@@ -339,7 +367,7 @@ def diagnose(facts):
         ))
 
     recommended_profile = recommend_profile(facts, vram)
-    gpu_usable = bool(ai_runtime and gpu_build and nvidia and driver_ok
+    gpu_usable = bool(ai_runtime and gpu_build and card and driver_ok
                       and (recommend_gpu_layers(vram, profile) != 0 or recommend_gpu_layers(vram, recommended_profile) != 0))
     return HardwareReport(
         checks=checks,

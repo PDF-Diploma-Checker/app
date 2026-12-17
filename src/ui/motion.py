@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem, QPushButton, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from . import styles
+from . import styles, theme
 from .i18n import t
 
 HIT_SLOP = 12          # extra pixels around small targets that still count as a click
@@ -207,12 +207,19 @@ class SquircleFrame(QFrame):
     def __init__(self, fill, border, radius=14, border_width=1, dashed=False, hover_fill=None,
                  hover_border=None, parent=None):
         super().__init__(parent)
-        self._fill, self._border = QColor(fill), QColor(border)
-        self._hover_fill = QColor(hover_fill) if hover_fill else None
-        self._hover_border = QColor(hover_border) if hover_border else None
+        self._colors = (fill, border, hover_fill, hover_border)
+        self._load_colors()
+        theme.signals.changed.connect(self._load_colors)
         self._radius, self._bw, self._dashed = radius, border_width, dashed
         self._hot = False
         self.setAttribute(Qt.WA_Hover, True)
+
+    def _load_colors(self, *_):
+        fill, border, hover_fill, hover_border = self._colors
+        self._fill, self._border = QColor(theme.fill(fill)), QColor(theme.fill(border))
+        self._hover_fill = QColor(theme.fill(hover_fill)) if hover_fill else None
+        self._hover_border = QColor(theme.fill(hover_border)) if hover_border else None
+        self.update()
 
     def set_hot(self, value):
         self._hot = bool(value)
@@ -314,10 +321,10 @@ class Skeleton(QWidget):
         rect = QRectF(self.rect())
         path = QPainterPath()
         path.addRoundedRect(rect, self._radius, self._radius)
-        p.fillPath(path, QColor("#E9EDF2"))
+        p.fillPath(path, QColor(theme.fill("#E9EDF2")))
         grad = QLinearGradient(rect.width() * (self._phase - 0.3), 0, rect.width() * (self._phase + 0.3), 0)
         grad.setColorAt(0.0, QColor(255, 255, 255, 0))
-        grad.setColorAt(0.5, QColor(255, 255, 255, 190))
+        grad.setColorAt(0.5, QColor(255, 255, 255, 30 if theme.is_dark() else 190))
         grad.setColorAt(1.0, QColor(255, 255, 255, 0))
         p.setClipPath(path)
         p.fillRect(rect, grad)
@@ -400,7 +407,7 @@ class DocumentSkeleton(QWidget):
             self.setGeometry(parent.rect())            # follow the view without a filter on all its events
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.fillRect(self.rect(), QColor(styles.VIEWER_BG))
+        p.fillRect(self.rect(), QColor(theme.fill(styles.VIEWER_BG)))
         page_w, page_h = self._page_size()
         if page_w <= 0:
             return
@@ -435,10 +442,10 @@ class DocumentSkeleton(QWidget):
         path = QPainterPath()
         for rect in bars:
             path.addRoundedRect(rect, rect.height() / 2, rect.height() / 2)
-        p.fillPath(path, QColor("#E9EDF2"))
+        p.fillPath(path, QColor(theme.fill("#E9EDF2")))
         grad = QLinearGradient(self.width() * (self._phase - 0.25), 0, self.width() * (self._phase + 0.25), 0)
         grad.setColorAt(0.0, QColor(255, 255, 255, 0))
-        grad.setColorAt(0.5, QColor(255, 255, 255, 200))
+        grad.setColorAt(0.5, QColor(255, 255, 255, 30 if theme.is_dark() else 200))
         grad.setColorAt(1.0, QColor(255, 255, 255, 0))
         p.setClipPath(path)
         p.fillRect(self.rect(), grad)

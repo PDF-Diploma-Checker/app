@@ -43,9 +43,10 @@ _TEXTS = {
         "looking": "Sprawdzam komputer i najnowszą wersję...",
         "version": "Instalator, wersja {version}",
         "gpu_found": "Wykryto kartę {name} ({vram:.0f} GB). Polecamy wersję GPU.",
-        "gpu_none": "Nie wykryto karty NVIDIA. Polecamy wersję CPU.",
+        "gpu_found_any": "Wykryto kartę {name}. Polecamy wersję GPU.",
+        "gpu_none": "Nie wykryto karty graficznej NVIDIA, AMD ani Intel z własną pamięcią. Polecamy wersję CPU.",
         "gpu": "GPU",
-        "gpu_desc": "Tryb dokładny z AI na karcie NVIDIA. Najszybsza.",
+        "gpu_desc": "Tryb dokładny z AI na karcie graficznej NVIDIA, AMD lub Intel. Najszybsza.",
         "cpu": "CPU",
         "cpu_desc": "Tryb dokładny z AI na procesorze.",
         "base": "Podstawowa",
@@ -80,9 +81,10 @@ _TEXTS = {
         "looking": "Checking this computer and the latest version...",
         "version": "Installer, version {version}",
         "gpu_found": "Found {name} ({vram:.0f} GB). We recommend the GPU version.",
-        "gpu_none": "No NVIDIA card found. We recommend the CPU version.",
+        "gpu_found_any": "Found {name}. We recommend the GPU version.",
+        "gpu_none": "No NVIDIA, AMD or Intel graphics card with its own memory found. We recommend the CPU version.",
         "gpu": "GPU",
-        "gpu_desc": "Detailed mode with AI on an NVIDIA card. The fastest.",
+        "gpu_desc": "Detailed mode with AI on an NVIDIA, AMD or Intel graphics card. The fastest.",
         "cpu": "CPU",
         "cpu_desc": "Detailed mode with AI on the processor.",
         "base": "Basic",
@@ -120,6 +122,13 @@ def platform_name():
 
 def size_text(number):
     return f"{number / 1024 ** 3:.1f} GB" if number >= 1024 ** 3 else f"{number / 1024 ** 2:.0f} MB"
+
+
+def gpu_text(texts, gpu):
+    """The line about the card found; without the memory when the system does not tell it."""
+    if gpu.get("vram_gb") is None:
+        return texts["gpu_found_any"].format(name=gpu["name"])
+    return texts["gpu_found"].format(name=gpu["name"], vram=gpu["vram_gb"])
 
 
 def error_text(texts, error):
@@ -313,7 +322,7 @@ class Installer:
             recommended = next(iter(sizes))
         self.subtitle.config(text=self.texts["version"].format(version=info["version"]))
         if gpus:
-            self.say(self.texts["gpu_found"].format(name=gpus[0]["name"], vram=gpus[0]["vram_gb"]), SUCCESS, SUCCESS_BG)
+            self.say(gpu_text(self.texts, gpus[0]), SUCCESS, SUCCESS_BG)
         else:
             self.say(self.texts["gpu_none"])
         for variant in core.VARIANTS:

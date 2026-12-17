@@ -12,6 +12,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libgl1 libegl1 libglib2.0-0 libdbus-1-3 libfontconfig1 libxkbcommon0 libxkbcommon-x11-0 libx11-6 libxcb-cursor0 \
     && rm -rf /var/lib/apt/lists/*
 
+# The gpu variant also builds llama.cpp with Vulkan (AMD, Intel and other cards, see tools/add_vulkan_llama.py), which
+# needs the Vulkan SDK: glslc compiles the shaders, the headers and the loader are for building only (the app uses the
+# loader that comes with the graphics driver of the user's computer). LunarG's tarball: Ubuntu 22.04 has no glslc.
+ARG VULKAN_SDK_VERSION=1.4.309.0
+RUN if [ -d /usr/local/cuda ]; then \
+        apt-get update && apt-get install -y --no-install-recommends xz-utils && rm -rf /var/lib/apt/lists/* \
+        && mkdir -p /opt/vulkan \
+        && curl -LsSf "https://sdk.lunarg.com/sdk/download/${VULKAN_SDK_VERSION}/linux/vulkansdk-linux-x86_64-${VULKAN_SDK_VERSION}.tar.xz" \
+           | tar -xJ -C /opt/vulkan \
+        && ln -s "/opt/vulkan/${VULKAN_SDK_VERSION}/x86_64" /opt/vulkan/sdk \
+        && /opt/vulkan/sdk/bin/glslc --version; \
+    fi
+ENV VULKAN_SDK=/opt/vulkan/sdk \
+    PATH=/opt/vulkan/sdk/bin:${PATH}
+
 RUN curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
 
 # A build machine has no NVIDIA driver, so libcuda.so.1 does not exist, but llama.cpp's tools and libggml-cuda.so are

@@ -3,6 +3,7 @@
 The numbers come from the operating system, not from the settings:
     GPU load, video memory, temperature  <- `nvidia-smi --query-gpu=...` (the same tool you can run in a terminal:
                                             `nvidia-smi -l 1` or `watch -n1 nvidia-smi`)
+    the same for AMD / Intel cards       <- the system's GPU counters (common/gpu_counters.py), no temperature
     CPU load                             <- /proc/stat (Linux) or GetSystemTimes (Windows)
     CPU temperature                      <- /sys/class/hwmon (Linux); Windows gives no such reading without a driver
 
@@ -17,7 +18,7 @@ import sys
 import threading
 import time
 
-from common import gpu_check, system_info
+from common import gpu_check, gpu_counters, system_info
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +28,13 @@ _GPU_QUERY = "utilization.gpu,memory.used,memory.total,temperature.gpu"
 
 
 def gpu_live_stats():
-    """Current state of the biggest NVIDIA card: {'util': %, 'mem_used_mb', 'mem_total_mb', 'temp': C} or None."""
+    """Current state of the card: {'util': %, 'mem_used_mb', 'mem_total_mb' (None when unknown), 'temp': C or None}
+    or None. NVIDIA cards through nvidia-smi; other cards (AMD, Intel) through the system's counters."""
+    return _nvidia_live_stats() or gpu_counters.live_stats()
+
+
+def _nvidia_live_stats():
+    """The biggest NVIDIA card from nvidia-smi, or None."""
     out = system_info._run(["nvidia-smi", f"--query-gpu={_GPU_QUERY}", "--format=csv,noheader,nounits"])
     best = None
     for line in (out or "").splitlines():
@@ -207,10 +214,12 @@ class ResourceMonitor:
         if self._gpu_samples:
             utils = [s["util"] for s in self._gpu_samples]
             vram = max(s["mem_used_mb"] for s in self._gpu_samples)
+            total = self._gpu_samples[-1].get("mem_total_mb")
+            of_total = f" of {total / 1024:.1f} GB" if total else ""
             parts.append(f"GPU load avg {sum(utils) / len(utils):.0f}% / peak {max(utils):.0f}%, "
-                         f"peak VRAM {vram / 1024:.1f} GB of {self._gpu_samples[-1]['mem_total_mb'] / 1024:.1f} GB")
+                         f"peak VRAM {vram / 1024:.1f} GB{of_total}")
         elif self.watch_gpu:
-            parts.append("GPU: no data (nvidia-smi not available)")
+            parts.append("GPU: no data (neither nvidia-smi nor the system's GPU counters)")
         if self._cpu_samples:
             parts.append(f"CPU load avg {sum(self._cpu_samples) / len(self._cpu_samples):.0f}% / "
                          f"peak {max(self._cpu_samples):.0f}%")
@@ -229,6 +238,7 @@ def format_stats(sample, t):
     gpu = sample.get("gpu")
     if gpu:
         temp = f"{gpu['temp']:.0f}" if gpu.get("temp") is not None else "?"
+        total = f"{gpu['mem_total_mb'] / 1024:.1f}" if gpu.get("mem_total_mb") else "?"
         return t("analysis.stats_gpu", util=f"{gpu['util']:.0f}", used=f"{gpu['mem_used_mb'] / 1024:.1f}",
-                 total=f"{gpu['mem_total_mb'] / 1024:.1f}", temp=temp, cpu=cpu_text)
+                 total=total, temp=temp, cpu=cpu_text)
     return t("analysis.stats_cpu", cpu=cpu_text)
