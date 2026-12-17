@@ -260,6 +260,89 @@ def _box_of_figure(figure, table_bbox, tables):
         figure.width * figure.height >= FIGURE_TO_BOX_AREA * table_rect.width * table_rect.height
 
 
+def _expand_bbox_with_chart_labels(bbox, cur_page, content_width):
+    """The box of a chart grown by the short texts around it (axis numbers, axis title, legend), up to its caption."""
+    # The figure ends where its caption starts: a short further line of the caption does not start with
+    # "Rys." and would be taken for a label, pulling the whole caption into the figure.
+    caption_top = min(
+        (
+            line.bbox[1]
+            for t_block in cur_page.text_blocks
+            for line in t_block.lines
+            if line.bbox[1] >= bbox.y1 - 2
+            and line.bbox[0] < bbox.x1 and line.bbox[2] > bbox.x0
+            and CAPTION_START.match(" ".join(s.text for s in line.spans).strip())
+        ),
+        default=None,
+    )
+    changed_text = True
+    while changed_text:
+        changed_text = False
+        search_area = bbox + (-35, -5, 35, 20)
+        new_bbox = bbox
+
+        for t_block in cur_page.text_blocks:
+            for line in t_block.lines:
+                t_rect = fitz.Rect(line.bbox)
+                if search_area.intersects(t_rect) and not bbox.contains(t_rect):
+                    if t_rect.width > content_width * 0.40:
+                        continue
+
+                    if caption_top is not None and t_rect.y0 >= caption_top - 1:
+                        continue
+
+                    line_text = " ".join([s.text for s in line.spans]).strip()
+
+                    if line_text.lower().startswith(
+                        (
+                            "rys",
+                            "tab",
+                            "fot",
+                            "wykres",
+                            "schemat",
+                            "figure",
+                            "fig",
+                        )
+                    ):
+                        continue
+
+                    if line_text.endswith(".") and t_rect.y1 <= bbox.y0 + 20:
+                        continue
+
+                    new_bbox = new_bbox | t_rect
+                    changed_text = True
+        bbox = new_bbox
+
+    bbox = bbox + (-5, -5, 5, 5)
+    if caption_top is not None:
+        bbox.y1 = min(bbox.y1, caption_top)
+    return bbox
+
+
+STACKED_CHARTS_MAX_GAP = 20# heuristically adjusted typical max distance between two charts of one figure with their labels included
+
+
+def _find_charts_detected_as_tables(cur_page, content_width):
+    """
+    Finds charts that were detected as tables. A table is treated as a chart when it has no table caption
+    and there is a figure caption right below it. If two charts share one caption, both are returned.
+    """
+    taken = {image.description for image in cur_page.images if image.description}
+    charts = []
+    uncaptioned = [table for table in cur_page.tables if not table.description]
+    for table in sorted(uncaptioned, key=lambda table: table.bbox[1], reverse=True):
+        box = _expand_bbox_with_chart_labels(fitz.Rect(table.bbox), cur_page, content_width)
+        description, side = find_image_description(tuple(box), cur_page.text_blocks, "below")
+        has_caption = bool(description) and side == "below" and description not in taken
+        is_upper_part = any(
+            lower.y0 - box.y1 <= STACKED_CHARTS_MAX_GAP and min(box.x1, lower.x1) > max(box.x0, lower.x0)
+            for _, lower in charts
+        )
+        if has_caption or is_upper_part:
+            charts.append((fitz.Rect(table.bbox), box))
+    return [table_box for table_box, _ in charts]
+
+
 def extract_vector_graphics(
     page: fitz.Page,
     drawings: list,
@@ -293,6 +376,9 @@ def extract_vector_graphics(
     )
     if content_width <= 50:
         content_width = page.rect.width * 0.8
+
+    charts = _find_charts_detected_as_tables(cur_page, content_width)
+    table_bboxes = [t_bbox for t_bbox in table_bboxes if t_bbox not in charts]
 
     vector_bboxes = []
     for d in drawings:
@@ -426,61 +512,7 @@ def extract_vector_graphics(
         bbox = merged_bboxes[i]
 
         if bbox.width > min_physical_width and bbox.height > min_physical_width:
-            # The figure ends where its caption starts: a short further line of the caption does not start with
-            # "Rys." and would be taken for a label, pulling the whole caption into the figure.
-            caption_top = min(
-                (
-                    line.bbox[1]
-                    for t_block in cur_page.text_blocks
-                    for line in t_block.lines
-                    if line.bbox[1] >= bbox.y1 - 2
-                    and line.bbox[0] < bbox.x1 and line.bbox[2] > bbox.x0
-                    and CAPTION_START.match(" ".join(s.text for s in line.spans).strip())
-                ),
-                default=None,
-            )
-            changed_text = True
-            while changed_text:
-                changed_text = False
-                search_area = bbox + (-35, -5, 35, 20)
-                new_bbox = bbox
-
-                for t_block in cur_page.text_blocks:
-                    for line in t_block.lines:
-                        t_rect = fitz.Rect(line.bbox)
-                        if search_area.intersects(t_rect) and not bbox.contains(t_rect):
-                            if t_rect.width > content_width * 0.40:
-                                continue
-
-                            if caption_top is not None and t_rect.y0 >= caption_top - 1:
-                                continue
-
-                            line_text = " ".join([s.text for s in line.spans]).strip()
-
-                            if line_text.lower().startswith(
-                                (
-                                    "rys",
-                                    "tab",
-                                    "fot",
-                                    "wykres",
-                                    "schemat",
-                                    "figure",
-                                    "fig",
-                                )
-                            ):
-                                continue
-
-                            if line_text.endswith(".") and t_rect.y1 <= bbox.y0 + 20:
-                                continue
-
-                            new_bbox = new_bbox | t_rect
-                            changed_text = True
-                bbox = new_bbox
-
-            bbox = bbox + (-5, -5, 5, 5)
-            if caption_top is not None:
-                bbox.y1 = min(bbox.y1, caption_top)
-            merged_bboxes[i] = bbox
+            merged_bboxes[i] = _expand_bbox_with_chart_labels(bbox, cur_page, content_width)
 
     for i, bbox in enumerate(merged_bboxes):
         if bbox.width > min_physical_width and bbox.height > min_physical_width:
@@ -512,6 +544,11 @@ def extract_vector_graphics(
                     continue
                 # a box of a flowchart taken for a table is a part of the figure, not a table of the thesis
                 cur_page.tables = [table for table in cur_page.tables if not _box_of_figure(bbox, table.bbox, cur_page.tables)]
+                cur_page.tables = [
+                    table for table in cur_page.tables
+                    if fitz.Rect(table.bbox) not in charts
+                    or (bbox & fitz.Rect(table.bbox)).get_area() <= 0.5 * fitz.Rect(table.bbox).get_area()
+                ]
 
                 description, found_side = find_image_description(
                     (bbox.x0, bbox.y0, bbox.x1, bbox.y1),
